@@ -16,7 +16,6 @@ const PAGE = 1000; // rows sent with the first answer; the rest comes with db:ro
 const MAX_FETCH = 100000; // rows kept per result set; more are counted, not kept
 const MAX_CACHED_ROWS = 1500000; // over all cached result sets
 const MAX_CELL = 1024 * 1024; // characters of one cell value
-const MAX_HISTORY = 300;
 
 let mssqlLib = null, pgLib = null, mysqlLib = null;
 const mssql = () => mssqlLib || (mssqlLib = require('mssql'));
@@ -27,21 +26,15 @@ const isMy = t => t === 'mysql' || t === 'mariadb';
 module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getProjects = () => [] }) {
   const FILES = {
     conns: path.join(DATA, 'db-connections.json'),
-    history: path.join(DATA, 'db-history.json'),
-    saved: path.join(DATA, 'db-saved.json'),
     state: path.join(DATA, 'db-state.json'),
-  };
+  }; // query history and saved queries: dbhistory.js
   const readJson = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return def; } };
   const timers = {};
   const data = {
     conns: readJson(FILES.conns, { connections: [] }),
-    history: readJson(FILES.history, []),
-    saved: readJson(FILES.saved, []),
     state: readJson(FILES.state, null),
   };
   if (!Array.isArray(data.conns.connections)) data.conns.connections = [];
-  if (!Array.isArray(data.history)) data.history = [];
-  if (!Array.isArray(data.saved)) data.saved = [];
   function writeNow(k) {
     clearTimeout(timers[k]); timers[k] = null;
     try {
@@ -714,6 +707,57 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
   handle('db:disconnect', async id => { await closeConn(id); return { ok: true }; });
   handle('db:explore', (id, what, args, pw) => withConn(id, pw, async (c, p) => ({ items: await explore(c, p, what, args || {}) })));
 
+  /* ---------------- schema compare & sync (the dbsync window, dbschema.js) ---------------- */
+  const SCHEMA = require('./dbschema');
+  const snaps = new Map(); // token -> snapshot (the last few)
+  handle('db:schemaSnap', (id, db, schema, pw) => withConn(id, pw, async (c, p) => {
+    if (!db) throw new Error(__('Bir veritabanı seç.'));
+    const m = await meta(c, p, db);
+    const s = await SCHEMA.snapshot(m, c.type, db, schema);
+    s.connId = c.id; s.label = `${label(c)} · ${db}${s.schema && !isMy(c.type) ? '.' + s.schema : ''}`; s.readOnly = !!c.readOnly;
+    const token = newId();
+    snaps.set(token, s);
+    while (snaps.size > 8) snaps.delete(snaps.keys().next().value);
+    return { token, label: s.label, type: c.type, tables: Object.keys(s.tables).length, objects: Object.keys(s.objects).length };
+  }));
+  const snap = t => { const s = snaps.get(t); if (!s) throw new Error(__('Karşılaştırma eskidi; yeniden karşılaştır.')); return s; };
+  handle('db:schemaDiff', (a, b) => ({ items: SCHEMA.diff(snap(a), snap(b)) }));
+  // an agent's db_schema_compare (agentlink.js): differences, and the script that makes the target like the source
+  async function agentSchema(src, tgt, o = {}) {
+    const side = async x => {
+      const c = connById(x.id);
+      if (!c) throw new Error(__('Bağlantı bulunamadı.'));
+      if (c.aiAccess === 'deny') throw new Error(__('Bu bağlantı ajanlara kapalı.'));
+      const pw = passwordOf(c);
+      if (pw === null) throw new Error(__('“{name}” için parola kayıtlı değil. Kullanıcının VoxStorm’un DB modunda bu bağlantıya bir kez bağlanması gerekiyor.', { name: c.name || label(c) }));
+      const db = x.db || c.database;
+      if (!db) throw new Error(__('Bir veritabanı seç.'));
+      try {
+        const s = await SCHEMA.snapshot(await meta(c, pw, db), c.type, db, x.schema);
+        s.label = `${c.name || c.type} · ${db}${s.schema ? '.' + s.schema : ''}`;
+        return s;
+      } catch (e) { throw new Error(scrub(friendly(e, c), pw)); }
+    };
+    const A = await side(src), B = await side(tgt);
+    const items = SCHEMA.diff(A, B).filter(i => i.state !== 'same');
+    const picks = items.filter(i => i.state !== 'onlyB' || o.drops).map(i => ({ id: i.id, dir: 'toB' }));
+    const sc = picks.length ? SCHEMA.script(A, B, picks).toB : null;
+    return { source: A.label, target: B.label, items: items.map(i => ({ kind: i.kind, name: i.name, state: i.state, details: i.details.length ? i.details : undefined })), script: sc ? sc.sql : '', statements: sc ? sc.count : 0 };
+  }
+  handle('db:schemaScript', (a, b, picks) => {
+    const A = snap(a), B = snap(b);
+    const r = SCHEMA.script(A, B, Array.isArray(picks) ? picks : []);
+    for (const [dir, s] of [['toB', B], ['toA', A]]) if (r[dir]) Object.assign(r[dir], { connId: s.connId, db: s.db, label: s.label, readOnly: s.readOnly, type: s.type });
+    return r;
+  });
+
+  /* ---------------- backup & restore (dbbackup.js: its own IPC handlers, a plain driver connection per job) ---------------- */
+  const BACKUP = require('./dbbackup')({
+    handle, withConn, connById, passwordOf, friendly, scrub, dialog, getWin, app, DATA,
+    drivers: () => ({ mssql: mssql(), pg: pgm(), mysql: mysql() }),
+    configs: { mssql: mssqlConfig, pg: pgConfig, my: myConfig },
+  });
+
   /* ---------------- queries ---------------- */
   // req: { tab, connId, db, sql, confirmed, password, title }
   handle('db:run', async req => {
@@ -744,9 +788,7 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
         return { id: r.id, columns: r.columns, total: r.total, fetched: r.rows.length, truncated: r.total > r.rows.length, rows: r.rows.slice(0, PAGE) };
       });
       const summary = ctx.failed ? __('Hata') : ctx.cancelled ? __('İptal') : results.length ? results.map(r => __('{n} satır', { n: r.total.toLocaleString(I18N.locale()) })).join(', ') : (ctx.affectedTotal ? __('{n} satır etkilendi', { n: ctx.affectedTotal.toLocaleString(I18N.locale()) }) : __('Tamamlandı'));
-      data.history.unshift({ id: newId(), at: Date.now(), connId: c.id, connName: label(c), db: currentDb, sql: text.slice(0, 20000), ms, ok: !ctx.failed && !ctx.cancelled, summary });
-      if (data.history.length > MAX_HISTORY) data.history.length = MAX_HISTORY;
-      write('history');
+      HIST.add({ connId: c.id, db: currentDb, sql: text, ms, summary, ...HIST.fromCtx(ctx) });
       return { ok: !ctx.failed, cancelled: ctx.cancelled, results, messages: ctx.messages, ms, currentDb };
     });
   });
@@ -802,20 +844,9 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
   });
   handle('db:analyze', (sqlText, type) => analyze(String(sqlText || ''), TYPES[type] ? type : 'mssql'));
 
-  /* ---------------- history, saved queries, editor state ---------------- */
-  handle('db:history', () => ({ items: data.history }));
-  handle('db:historyClear', () => { data.history = []; write('history', true); return { ok: true }; });
-  handle('db:saved', () => ({ items: data.saved }));
-  handle('db:savedSave', q => {
-    const name = String((q && q.name) || '').trim().slice(0, 120) || __('Adsız sorgu');
-    const sqlText = String((q && q.sql) || '').slice(0, 500000);
-    let it = q && q.id ? data.saved.find(x => x.id === q.id) : null;
-    if (it) Object.assign(it, { name, sql: sqlText, connId: q.connId || '', db: q.db || '', at: Date.now() });
-    else { it = { id: newId(), name, sql: sqlText, connId: (q && q.connId) || '', db: (q && q.db) || '', at: Date.now() }; data.saved.unshift(it); }
-    write('saved', true);
-    return { item: it };
-  });
-  handle('db:savedDelete', id => { data.saved = data.saved.filter(x => x.id !== id); write('saved', true); return { ok: true }; });
+  /* ---------------- history and saved queries (dbhistory.js: its own IPC handlers), editor state ---------------- */
+  const HIST = require('./dbhistory')({ DATA, handle, newId, connById, label, getWin });
+  app.on('will-quit', () => HIST.flush());
   handle('db:getState', () => ({ state: data.state }));
   handle('db:setState', st => {
     if (st && typeof st === 'object') { data.state = JSON.parse(JSON.stringify(st)); write('state'); }
@@ -864,9 +895,7 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
     let currentDb = o.db || '';
     if (x.alive()) { try { currentDb = await x.currentDb(); s.db = currentDb; } catch (_) {} }
     const summary = ctx.failed ? __('Hata') : ctx.cancelled ? __('İptal') : ctx.results.length ? ctx.results.map(r => __('{n} satır', { n: r.total.toLocaleString(I18N.locale()) })).join(', ') : (ctx.affectedTotal ? __('{n} satır etkilendi', { n: ctx.affectedTotal.toLocaleString(I18N.locale()) }) : __('Tamamlandı'));
-    data.history.unshift({ id: newId(), at: Date.now(), connId: c.id, connName: `${label(c)} · ${o.by || __('Ajan')}`, db: currentDb, sql: text.slice(0, 20000), ms, ok: !ctx.failed && !ctx.cancelled, summary });
-    if (data.history.length > MAX_HISTORY) data.history.length = MAX_HISTORY;
-    write('history');
+    HIST.add({ connId: c.id, db: currentDb, sql: text, ms, summary, source: o.by || __('Ajan'), ...HIST.fromCtx(ctx) });
     return { failed: ctx.failed, cancelled: ctx.cancelled, results: ctx.results.map(r => ({ columns: r.columns, rows: r.rows, total: r.total })), messages: ctx.messages, ms, currentDb };
   }
   // the agent session ended: close its connections
@@ -886,5 +915,5 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
   }
   app.on('before-quit', closeAll);
   app.on('will-quit', closeAll);
-  return { closeAll, analyze, splitGo, agentList, agentQuery, agentRelease, setAiAccess };
+  return { closeAll, analyze, splitGo, agentList, agentQuery, agentRelease, setAiAccess, agentSchema, backup: BACKUP.agent, history: HIST };
 };

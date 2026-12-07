@@ -115,7 +115,7 @@
       const h = host(t.hostId);
       const st = t.status === 'ok' ? 'ok' : t.status === 'connecting' ? 'busy' : 'off';
       return `<div class="ssh-tab${t.id === X.active ? ' on' : ''} db-c-${(h && h.color) || 'none'}" data-stab="${t.id}" role="tab" aria-selected="${t.id === X.active}" title="${esc(hostAddr(h))}">
-        <span class="ssh-dot ${st}"></span><span class="ssh-tt">${esc(t.title)}</span>
+        <span class="ssh-dot ${st}"></span>${t.kind === 'log' ? '<i class="fa-solid fa-file-lines ssh-lgi"></i>' : ''}<span class="ssh-tt">${esc(t.title)}</span>
         <button class="ssh-tx" data-sclose="${t.id}" title="${esc(__('Kapat'))}" aria-label="${esc(__('Sekmeyi kapat'))}"><i class="fa-solid fa-xmark"></i></button></div>`;
     }).join('') + `<button class="ssh-tadd" data-act="pickHost" title="${esc(__('Yeni oturum'))}" aria-label="${esc(__('Yeni oturum'))}"><i class="fa-solid fa-plus"></i></button>`;
     const body = document.getElementById('sshBody');
@@ -134,11 +134,12 @@
   }
   function closeTab(id) {
     const t = tab(id); if (!t) return;
+    if (t.onClose) t.onClose(); // log tabs (sshlog.js)
     if (t.kind === 'term') { if (t.ch) api.send('ssh:closeShell', t.ch); }
     else if (t.sid) inv('ssh:disconnect', t.sid);
     if (t.dock) t.dock.destroy();
     if (t.ro) t.ro.disconnect();
-    try { t.term.dispose(); } catch (_) {}
+    try { if (t.term) t.term.dispose(); } catch (_) {}
     t.el.remove();
     const i = X.tabs.indexOf(t);
     X.tabs.splice(i, 1);
@@ -260,7 +261,7 @@
     </section>`;
   }
   function setView(t, v, quiet) {
-    if (t.kind === 'term') return;
+    if (t.kind) return; // terminal-only and log tabs have no views
     t.view = v;
     const c = t.el.querySelector('.ssh-content');
     c.dataset.layout = v;
@@ -901,6 +902,7 @@
       ...(remote ? [['chmod', __('İzinler (chmod)…'), 'fa-lock'], ['du', __('Boyutu hesapla'), 'fa-calculator']] : [['reveal', __('Explorer’da göster'), 'fa-folder-tree', !one || one.drive]]),
       '-',
       ['copyPath', __('Yolu kopyala'), 'fa-copy'],
+      ...(remote && window.sshLog ? [['tail', __('Bu dosyayı canlı izle'), 'fa-file-waveform', !one || one.dir]] : []),
       ...(remote ? [['cd', __('Terminalde bu klasöre git'), 'fa-terminal', !(one && one.dir)]] : []),
     ] : [
       ['mkdir', __('Yeni klasör'), 'fa-folder-plus', remote ? !t.sid : !P(t, side).path, 'F7'],
@@ -927,6 +929,7 @@
     else if (v === 'reveal') inv('ssh:localOp', onRow ? 'reveal' : 'open', { path: onRow ? fullPath(t, side, one.name) : p.path });
     else if (v === 'copyPath') { const s = onRow ? items.map(f => fullPath(t, side, f.name)).join('\n') : p.path; navigator.clipboard.writeText(s).catch(() => {}); toast(__('Yol kopyalandı'), s.split('\n')[0]); }
     else if (v === 'cd') cdTerminal(t, onRow ? fullPath(t, side, one.name) : p.path);
+    else if (v === 'tail') window.sshLog.open({ hostId: t.hostId, kind: 'file', path: fullPath(t, side, one.name) });
   }
   async function hostCtx(id, x, y) {
     const h = host(id); if (!h) return;
@@ -938,12 +941,14 @@
     ] : [
       ['connect', __('Bağlan (terminal + dosyalar)'), 'fa-plug', false, 'Enter'],
       ['term', __('Yalnızca terminal'), 'fa-terminal'],
-      ['files', __('Yalnızca dosyalar (SFTP)'), 'fa-folder-open'], '-',
+      ['files', __('Yalnızca dosyalar (SFTP)'), 'fa-folder-open'],
+      ...(window.sshLog ? [['log', __('Log izle…'), 'fa-file-lines']] : []), '-',
       ['edit', __('Düzenle…'), 'fa-pen'], ['dup', __('Çoğalt'), 'fa-clone'], ['copy', __('ssh komutunu kopyala'), 'fa-copy'], '-', ['del', __('Sil'), 'fa-trash-can'],
     ]);
     if (v === 'connect') openSession(id, 'split');
     else if (v === 'term') openSession(id, 'term');
     else if (v === 'files') openSession(id, 'files');
+    else if (v === 'log') window.sshLog.openPrompt(id);
     else if (v === 'edit') editHost(id);
     else if (v === 'dup') { await inv('ssh:duplicate', id); await loadHosts(); renderHosts(); }
     else if (v === 'del') deleteHost(id);
@@ -1285,7 +1290,31 @@
     t.term.focus();
   }
 
+  // a session of its own for a log tab (sshlog.js): the same password / host key questions as a tab
+  async function connectHost(hostId, opts = {}) {
+    const h = host(hostId); if (!h) return { error: __('Bağlantı kaydı silinmiş.') };
+    const r = await inv('ssh:connect', h.id, opts);
+    if (r.needPassword) {
+      const a = await askSecret(h, r.what, r.loginFailed ? r.error : '');
+      if (!a) return { error: r.what === 'pp' ? __('Anahtar parolası girilmedi.') : __('Parola girilmedi.') };
+      return connectHost(hostId, { ...opts, [r.what === 'pp' ? 'passphrase' : 'password']: a.value, remember: a.remember });
+    }
+    if (r.hostKey) {
+      if (!(await askHostKey(h, r))) return { error: __('Sunucu anahtarı onaylanmadı.') };
+      return connectHost(hostId, { ...opts, acceptKey: r.hostKey });
+    }
+    if (r.sid && (opts.password !== undefined || opts.passphrase !== undefined)) loadHosts().then(renderHosts);
+    return r;
+  }
   window.sshMode = {
+    // used by sshlog.js: log tabs live in this tab strip
+    logHooks: {
+      host: id => host(id), label: h => hostLabel(h), connect: connectHost,
+      add(t) { X.tabs.push(t); document.getElementById('sshBody').appendChild(t.el); activate(t.id); renderHosts(); },
+      update() { renderTabs(); renderHosts(); },
+      activate: id => activate(id), close: id => closeTab(id), tabs: () => X.tabs,
+      async ready() { if (!X.built) await window.sshMode.show(); if (!X.hosts.length) { await loadHosts(); renderHosts(); } },
+    },
     openDockerTerm(c) {
       // the SSH view may live in a window of its own; the tab has to open where it is seen
       const elsewhere = (typeof ONLY !== 'undefined' && ONLY && ONLY !== 'ssh') || (typeof ONLY !== 'undefined' && !ONLY && typeof DETACHED !== 'undefined' && DETACHED.has('ssh'));
@@ -1306,7 +1335,7 @@
         document.getElementById('sshHosts').focus();
       } else {
         const th = termTheme();
-        X.tabs.forEach(t => { t.term.options.theme = th; });
+        X.tabs.forEach(t => { if (t.term) t.term.options.theme = th; });
         loadHosts().then(renderHosts);
         requestAnimationFrame(() => { const t = curTab(); if (t) { fitTerm(t); if (t.view === 'term') t.term.focus(); } });
       }

@@ -100,6 +100,7 @@
             <button data-side="saved" role="tab" title="${esc(__('Kayıtlı sorgular'))}"><i class="fa-regular fa-bookmark"></i>${esc(__('Kayıtlı'))}</button>
           </div>
           <button class="db-ib" data-act="importConns" title="${esc(__('Projelerden içe aktar (.env, VNL config_definitions.php)'))}" aria-label="${esc(__('Projelerden içe aktar'))}"><i class="fa-solid fa-file-import"></i></button>
+          <button class="db-ib" data-act="schemaCmp" title="${esc(__('Şema karşılaştır ve senkronize et'))}" aria-label="${esc(__('Şema karşılaştır'))}"><i class="fa-solid fa-code-compare"></i></button>
           <button class="db-ib" data-act="newConn" title="${esc(__('Yeni bağlantı'))}" aria-label="${esc(__('Yeni bağlantı'))}"><i class="fa-solid fa-plus"></i></button>
         </div>
         <div class="db-search"><i class="fa-solid fa-magnifying-glass"></i><input id="dbFilter" placeholder="${esc(__('Ara…'))}" spellcheck="false" autocomplete="off" aria-label="${esc(__('Ara'))}"><button class="db-ib sm" data-act="clearFilter" title="${esc(__('Temizle'))}" hidden><i class="fa-solid fa-xmark"></i></button></div>
@@ -119,6 +120,7 @@
           <button class="db-tb danger" data-act="cancel" title="${esc(__('Sorguyu iptal et (Shift+F5)'))}" hidden><i class="fa-solid fa-stop"></i>${esc(__('İptal'))}</button>
           <span class="db-ro" id="dbRo" hidden title="${esc(__('Bu bağlantıda yazma ifadeleri engellenir'))}"><i class="fa-solid fa-lock"></i>${esc(__('Salt okunur'))}</span>
           <span class="db-grow"></span>
+          <button class="db-tb" data-act="backup" title="${esc(__('Bu veritabanının yedeğini al'))}" aria-label="${esc(__('Yedek al'))}"><i class="fa-solid fa-download"></i></button>
           <button class="db-tb" data-act="saveQuery" title="${esc(__('Sorguyu kaydet (Ctrl+S)'))}"><i class="fa-regular fa-bookmark"></i>${esc(__('Kaydet'))}</button>
           <button class="db-tb" data-act="claude" title="${esc(__('Seçili sorguyu yapay zekâya sor (Ctrl+Shift+K)'))}"><i class="fa-solid fa-robot"></i><span class="db-ask">${esc(__('Claude’a sor'))}</span></button>
         </div>
@@ -139,6 +141,7 @@
         'Ctrl-Shift-Enter': () => run('stmt'),
         'Ctrl-Space': () => hint(),
         'Ctrl-S': () => saveQuery(),
+        'Shift-Ctrl-S': () => saveQuery(true),
         Tab: c => (c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('  ')),
         'Shift-Tab': c => c.indentSelection('subtract'),
         'Ctrl-/': c => toggleComment(c),
@@ -413,28 +416,11 @@
     if (v === 'saved') loadSaved();
     saveState();
   }
-  async function loadHistory() { const r = await inv('db:history'); D.history = r.items || []; renderHistory(); }
-  async function loadSaved() { const r = await inv('db:saved'); D.saved = r.items || []; renderSaved(); }
-  const when = ms => { const d = new Date(ms); const today = new Date().toDateString() === d.toDateString(); return today ? d.toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }); };
-  function renderHistory() {
-    const el = document.getElementById('dbHist'); if (!el || !D.history) return;
-    const f = D.filter.trim().toLowerCase();
-    const items = D.history.filter(h => !f || (h.sql + ' ' + h.connName + ' ' + h.db).toLowerCase().includes(f));
-    el.innerHTML = (D.history.length ? `<div class="db-lh"><span>${esc(__('{n} sorgu', { n: fmtN(items.length) }))}</span><button class="db-link" data-act="clearHistory">${esc(__('Geçmişi temizle'))}</button></div>` : '')
-      + (items.map(h => `<div class="db-item" data-hist="${esc(h.id)}" title="${esc(__('Çift tıkla: yeni sekmede aç'))}">
-          <div class="db-ih"><span class="db-dot ${h.ok ? 'ok' : 'bad'}"></span><span>${esc(when(h.at))}</span><span class="db-muted">${esc(h.connName)}${h.db ? ' · ' + esc(h.db) : ''}</span><span class="db-grow"></span><span class="db-muted">${esc(fmtMs(h.ms))}</span></div>
-          <pre class="db-isql">${esc(h.sql.slice(0, 400))}</pre><div class="db-isum">${esc(h.summary || '')}</div></div>`).join('')
-      || `<div class="db-none">${esc(__('Henüz çalıştırılmış sorgu yok.'))}</div>`);
-  }
-  function renderSaved() {
-    const el = document.getElementById('dbSaved'); if (!el || !D.saved) return;
-    const f = D.filter.trim().toLowerCase();
-    const items = D.saved.filter(q => !f || (q.name + ' ' + q.sql).toLowerCase().includes(f));
-    el.innerHTML = items.map(q => { const c = conn(q.connId); return `<div class="db-item" data-saved="${esc(q.id)}" title="${esc(__('Tıkla: aç'))}">
-        <div class="db-ih"><i class="fa-regular fa-bookmark"></i><b>${esc(q.name)}</b><span class="db-grow"></span><span class="db-muted">${c ? esc(c.name || c.host) : ''}</span></div>
-        <pre class="db-isql">${esc(q.sql.slice(0, 300))}</pre></div>`; }).join('')
-      || `<div class="db-none">${esc(__('Kayıtlı sorgu yok. Düzenleyicide Ctrl+S ile kaydedebilirsin.'))}</div>`;
-  }
+  // history and saved queries: dbhistory.js (window.dbHistory)
+  async function loadHistory() { (await historyUi()).load('history'); }
+  async function loadSaved() { (await historyUi()).load('saved'); }
+  function renderHistory() { if (window.dbHistory) window.dbHistory.render('history'); }
+  function renderSaved() { if (window.dbHistory) window.dbHistory.render('saved'); }
   function openSql(sql, connId, db, title, savedId) {
     const t = cur();
     if (t && !t.running && !t.doc.getValue().trim()) { t.title = title || t.title; t.savedId = savedId || ''; setTabConn(t, connId || t.connId, db); t.doc.setValue(sql); activateTab(t.id); return t; }
@@ -442,25 +428,7 @@
     activateTab(n.id);
     return n;
   }
-  async function saveQuery() {
-    const t = cur(); if (!t) return;
-    const sql = t.doc.getValue();
-    if (!sql.trim()) { toast(__('Kaydedilecek sorgu yok')); return; }
-    if (D.saved == null) await loadSaved();
-    const old = t.savedId && D.saved.find(q => q.id === t.savedId);
-    let name = old ? old.name : '';
-    if (!old) {
-      const auto = /^Sorgu \d+$/.test(t.title) || t.title === __('Sorgu {n}', { n: (/\d+/.exec(t.title) || [''])[0] }); // the default tab title is not a name
-      const r = await modal({ title: __('Sorguyu kaydet'), body: `<label class="db-f"><span>${esc(__('Ad'))}</span><input name="name" value="${esc(auto ? '' : t.title)}" placeholder="${esc(__('Örn. Günlük satışlar'))}" maxlength="120"></label>`, buttons: [['cancel', __('Vazgeç')], ['ok', __('Kaydet'), 'primary']] });
-      if (!r || r.value !== 'ok') return;
-      name = r.form.name.trim() || __('Adsız sorgu');
-    }
-    const res = await inv('db:savedSave', { id: old ? old.id : '', name, sql, connId: t.connId, db: t.db });
-    if (res.error) { toast(__('Kaydedilemedi'), res.error); return; }
-    t.savedId = res.item.id; t.title = res.item.name;
-    toast(old ? __('Kayıtlı sorgu güncellendi') : __('Sorgu kaydedildi'), res.item.name);
-    renderTabs(); saveState(); loadSaved();
-  }
+  async function saveQuery(asNew) { (await historyUi()).saveTab(!!asNew); } // Ctrl+S; Ctrl+Shift+S: farklı kaydet
 
   /* ---------------- toolbar, tabs, status ---------------- */
   function renderTabs() {
@@ -587,7 +555,7 @@
       t.view = t.results.length && !hasErr && !r.cancelled ? 0 : 'msg';
       const em = t.messages.find(m => m.type === 'error' && m.line);
       if (em) markErrLine(t, em.line);
-      if (D.history) loadHistory();
+      if (window.dbHistory) window.dbHistory.refresh('history');
     }
     settle();
     saveState();
@@ -951,9 +919,11 @@
         ['newq', __('Yeni sorgu'), 'fa-file-circle-plus'],
         ['refresh', __('Yenile'), 'fa-rotate-right', !(live && live.status === 'ok')],
         '-',
+        ['backup', __('Yedek al…'), 'fa-download'], ['restore', __('Yedekten geri yükle…'), 'fa-upload', !!c.readOnly], ['schedules', __('Zamanlanmış yedekler…'), 'fa-calendar-days'],
+        '-',
         ['edit', __('Düzenle…'), 'fa-pen'], ['dup', __('Çoğalt'), 'fa-clone'], ['del', __('Sil…'), 'fa-trash'],
       ];
-    } else if (n.t === 'd') items = [['newq', __('Bu veritabanında yeni sorgu'), 'fa-file-circle-plus'], ['refresh', __('Yenile'), 'fa-rotate-right'], '-', ['copy', __('Adı kopyala'), 'fa-copy']];
+    } else if (n.t === 'd') items = [['newq', __('Bu veritabanında yeni sorgu'), 'fa-file-circle-plus'], ['refresh', __('Yenile'), 'fa-rotate-right'], '-', ['schemacmp', __('Şema karşılaştır…'), 'fa-code-compare'], ['backup', __('Yedek al…'), 'fa-download'], ['restore', __('Yedekten geri yükle…'), 'fa-upload', !!c.readOnly], ['schedules', __('Zamanlanmış yedekler…'), 'fa-calendar-days'], '-', ['copy', __('Adı kopyala'), 'fa-copy']];
     else if (n.t === 's') items = [['newq', __('Yeni sorgu'), 'fa-file-circle-plus'], ['copy', __('Adı kopyala'), 'fa-copy']];
     else if (n.t === 'k') items = [['refresh', __('Yenile'), 'fa-rotate-right']];
     else if (n.t === 'o' && key.split(':').length > 6) items = [['copycol', __('Sütun adını kopyala'), 'fa-copy'], ['insertcol', __('Düzenleyiciye ekle'), 'fa-i-cursor']];
@@ -984,6 +954,18 @@
       case 'dup': duplicateConn(n.id); break;
       case 'del': deleteConn(n.id); break;
       case 'newq': { const t = addTab({ connId: n.id, db: db || undefined, silent: true }); activateTab(t.id); break; }
+      case 'schemacmp': inv('dbsync:open', { connId: n.id, db }); break; // the compare & sync window (dbsync.js)
+      case 'backup': (await backupUi()).backup(n.id, db); break; // dbbackup.js
+      case 'schedules': (await backupUi()).schedules(n.id, db); break; // dbschedule.js
+      case 'restore': {
+        if (!(await (await backupUi()).restore(n.id, db))) break;
+        // objects changed: forget the cached lists of this connection (this database, or all of them)
+        for (const k of Object.keys(D.kids)) { const p = k.split(':'); if (p[0] !== 'c' && p[1] === n.id && (!db || dec(p[2]) === db)) delete D.kids[k]; }
+        for (const k of Object.keys(D.hints)) if (k.startsWith(n.id + '|')) delete D.hints[k];
+        renderTree();
+        for (const k of [...D.open]) { const p = k.split(':'); if (p[0] !== 'c' && p[1] === n.id && (!db || dec(p[2]) === db)) loadKids(k, true); }
+        break;
+      }
       case 'copy': copyText(n.t === 'd' ? n.db : n.t === 's' ? n.schema : n.name, __('Ad kopyalandı')); break;
       case 'copyfull': copyText(full(c.type, obj), __('Tam ad kopyalandı')); break;
       case 'copycol': copyText(dec(key.split(':')[6]), __('Sütun adı kopyalandı')); break;
@@ -1132,17 +1114,18 @@
         const act = a.dataset.act;
         if (act === 'newConn') editConn();
         else if (act === 'importConns') importFromProjects();
+        else if (act === 'schemaCmp') { const t = cur(); inv('dbsync:open', t && t.connId ? { connId: t.connId, db: t.db } : null); }
         else if (act === 'run') run('auto');
         else if (act === 'runStmt') run('stmt');
         else if (act === 'cancel') cancelRun();
         else if (act === 'newTab') { const t = cur(); addTab({ connId: t && t.connId, db: t && t.db }); }
         else if (act === 'saveQuery') saveQuery();
+        else if (act === 'backup') { const t = cur(); if (!t || !t.connId) toast(__('Önce bir bağlantı seç'), __('Araç çubuğundaki listeden ya da soldaki gezginden.')); else (await backupUi()).backup(t.connId, t.db); }
         else if (act === 'claude') askClaude();
         else if (act === 'more') showMore(false);
         else if (act === 'moreAll') showMore(true);
         else if (act === 'csv') { const m = await menu(e.clientX, e.clientY, [['c', __('CSV (virgülle ayrılmış)'), 'fa-file-csv'], ['s', __('CSV (noktalı virgül, Türkçe Excel için)'), 'fa-file-excel'], ['t', __('TSV (sekmeyle ayrılmış)'), 'fa-file-lines']]); if (m) exportCsv(m === 's' ? ';' : m === 't' ? '\t' : ','); }
         else if (act === 'copyAll') { const t = cur(), r = t.results[t.view]; if (r) { const s = r.sel; r.sel = { r0: 0, r1: r.shown - 1, c0: 0, c1: r.columns.length - 1 }; copySel(r, true); r.sel = s; } }
-        else if (act === 'clearHistory') { const ok = await modal({ title: __('Geçmişi temizle'), body: `<p>${esc(__('Tüm sorgu geçmişi silinsin mi?'))}</p>`, buttons: [['cancel', __('Vazgeç')], ['ok', __('Temizle'), 'danger']], focus: 'cancel' }); if (ok) { await inv('db:historyClear'); loadHistory(); } }
         else if (act === 'clearFilter') { const f = document.getElementById('dbFilter'); f.value = ''; f.dispatchEvent(new Event('input')); f.focus(); }
         return;
       }
@@ -1160,8 +1143,7 @@
         if (!leaf) toggle(key);
         return;
       }
-      const hi = e.target.closest('[data-hist]'); if (hi) { selectNode(hi); return; }
-      const si = e.target.closest('[data-saved]'); if (si) { const q = D.saved.find(x => x.id === si.dataset.saved); if (q) { const ex = D.tabs.find(t => t.savedId === q.id); if (ex) activateTab(ex.id); else openSql(q.sql, conn(q.connId) ? q.connId : '', q.db, q.name, q.id); } return; }
+      // history / saved query items: dbhistory.js handles their clicks, menus and keys
     });
     view.addEventListener('dblclick', e => {
       const node = e.target.closest('.db-node[data-key]');
@@ -1172,7 +1154,6 @@
         else if (n.t === 'o') nodeAction('def', key);
         return;
       }
-      const hi = e.target.closest('[data-hist]'); if (hi) { const h = D.history.find(x => x.id === hi.dataset.hist); if (h) openSql(h.sql, conn(h.connId) ? h.connId : '', h.db, __('Geçmişten')); return; }
       const tb = e.target.closest('[data-tab]');
       if (tb && !e.target.closest('[data-close]')) { renameTab(tb.dataset.tab); return; }
       const cell = e.target.closest('.db-c'); if (cell) { const grid = cell.closest('.db-grid'); viewCell(grid._r, +cell.parentElement.dataset.r, +cell.dataset.c); return; }
@@ -1182,24 +1163,6 @@
     view.addEventListener('contextmenu', async e => {
       const node = e.target.closest('.db-node[data-key]');
       if (node) { e.preventDefault(); selectNode(node); nodeMenu(node.dataset.key, e); return; }
-      const hi = e.target.closest('[data-hist]');
-      if (hi) {
-        e.preventDefault(); const h = D.history.find(x => x.id === hi.dataset.hist); if (!h) return;
-        const a = await menu(e.clientX, e.clientY, [['open', __('Yeni sekmede aç'), 'fa-file-circle-plus'], ['insert', __('Düzenleyiciye ekle'), 'fa-i-cursor'], ['copy', __('Kopyala'), 'fa-copy']]);
-        if (a === 'open') openSql(h.sql, conn(h.connId) ? h.connId : '', h.db, __('Geçmişten'));
-        else if (a === 'insert') { cm.replaceSelection(h.sql); cm.focus(); } else if (a === 'copy') copyText(h.sql, __('Sorgu kopyalandı'));
-        return;
-      }
-      const si = e.target.closest('[data-saved]');
-      if (si) {
-        e.preventDefault(); const q = D.saved.find(x => x.id === si.dataset.saved); if (!q) return;
-        const a = await menu(e.clientX, e.clientY, [['open', __('Aç'), 'fa-folder-open'], ['rename', __('Yeniden adlandır…'), 'fa-pen'], ['copy', __('Kopyala'), 'fa-copy'], '-', ['del', __('Sil'), 'fa-trash']]);
-        if (a === 'open') openSql(q.sql, conn(q.connId) ? q.connId : '', q.db, q.name, q.id);
-        else if (a === 'copy') copyText(q.sql, __('Sorgu kopyalandı'));
-        else if (a === 'rename') { const r = await modal({ title: __('Yeniden adlandır'), body: `<label class="db-f"><span>${esc(__('Ad'))}</span><input name="name" value="${esc(q.name)}" maxlength="120"></label>`, buttons: [['cancel', __('Vazgeç')], ['ok', __('Kaydet'), 'primary']] }); if (r) { await inv('db:savedSave', { ...q, name: r.form.name }); D.tabs.forEach(t => { if (t.savedId === q.id) t.title = r.form.name.trim() || t.title; }); renderTabs(); loadSaved(); } }
-        else if (a === 'del') { await inv('db:savedDelete', q.id); D.tabs.forEach(t => { if (t.savedId === q.id) t.savedId = ''; }); loadSaved(); renderTabs(); }
-        return;
-      }
       const tb = e.target.closest('[data-tab]');
       if (tb) {
         e.preventDefault();
@@ -1278,7 +1241,7 @@
       const map = {
         '+F5': () => run('auto'), 'S+F5': () => cancelRun(), 'C+Enter': () => run('auto'), 'CS+Enter': () => run('stmt'),
         'C+t': () => { const t = cur(); addTab({ connId: t && t.connId, db: t && t.db }); }, 'C+w': () => closeTab(D.active),
-        'C+PageDown': () => cycleTab(1), 'C+PageUp': () => cycleTab(-1), 'C+s': () => saveQuery(), 'CS+K': () => askClaude(), 'CS+k': () => askClaude(),
+        'C+PageDown': () => cycleTab(1), 'C+PageUp': () => cycleTab(-1), 'C+s': () => saveQuery(), 'CS+S': () => saveQuery(true), 'CS+s': () => saveQuery(true),'CS+K': () => askClaude(), 'CS+k': () => askClaude(),
         'CA+n': () => editConn(),
       };
       const fn = map[k];
@@ -1342,6 +1305,7 @@
       { group: 'DB', keys: 'Ctrl+W', label: __('Sorgu sekmesini kapat') },
       { group: 'DB', keys: 'Ctrl+PageDown / Ctrl+PageUp', label: __('Sonraki / önceki sorgu sekmesi') },
       { group: 'DB', keys: 'Ctrl+S', label: __('Sorguyu kaydet (Kayıtlı sorgular)') },
+      { group: 'DB', keys: 'Ctrl+Shift+S', label: __('Sorguyu yeni bir kayıt olarak kaydet (ad, klasör, bağlantı)') },
       { group: 'DB', keys: 'Ctrl+Space', label: __('Tablo ve sütun tamamlama') },
       { group: 'DB', keys: 'Ctrl+/', label: __('Satırları yorum yap / aç') },
       { group: 'DB', keys: 'Ctrl+Shift+K', label: __('Seçili sorguyu yapay zekâya sor (varsayılan: Claude ya da Codex)') },
@@ -1429,7 +1393,45 @@
     editConn, menu, modal, askPassword, statementAt, copyText, copySel,
     renderGrid, bindGrid, fetchMore, exportResult, openInDbMode,
     runActive: () => run(), // the open tab's query (an agent's show_query, agentapi.js)
+    // query history and saved queries (dbhistory.js)
+    openSql, activateTab, filter: () => D.filter,
+    insertSql(s) { cm.replaceSelection(s); cm.focus(); },
+    curTab() { const t = cur(); return t && { id: t.id, title: t.title, connId: t.connId, db: t.db, savedId: t.savedId || '', sql: t.doc.getValue() }; },
+    tabBySaved: id => { const t = D.tabs.find(x => x.savedId === id); return t ? t.id : null; },
+    bindTab(tabId, savedId, title) { const t = D.tabs.find(x => x.id === tabId); if (t) { t.savedId = savedId; t.title = title || t.title; renderTabs(); saveState(); } },
+    // a saved query renamed (name) or deleted (null): its open tabs follow
+    syncSaved(id, name) { let n = 0; for (const t of D.tabs) if (t.savedId === id) { if (name == null) t.savedId = ''; else t.title = name; n++; } if (n) { renderTabs(); saveState(); } },
   };
+  // query history and saved queries (dbhistory.js); loaded now so an agent's saved query shows its toast
+  let historyP = null;
+  function historyUi() {
+    if (!historyP) {
+      historyP = new Promise((resolve, reject) => {
+        if (window.dbHistory) { resolve(window.dbHistory); return; }
+        const s = document.createElement('script'); s.src = 'dbhistory.js';
+        s.onload = () => resolve(window.dbHistory);
+        s.onerror = () => { historyP = null; reject(new Error('dbhistory.js')); };
+        document.head.appendChild(s);
+      });
+    }
+    return historyP;
+  }
+  historyUi().catch(() => {});
+  // backup / restore dialogs and progress panel (dbbackup.js); loaded now so an agent's backup shows its progress too
+  let backupP = null;
+  function backupUi() {
+    if (!backupP) {
+      backupP = new Promise((resolve, reject) => {
+        if (window.dbBackup) { resolve(window.dbBackup); return; }
+        const s = document.createElement('script'); s.src = 'dbbackup.js';
+        s.onload = () => resolve(window.dbBackup);
+        s.onerror = () => { backupP = null; reject(new Error('dbbackup.js')); };
+        document.head.appendChild(s);
+      });
+    }
+    return backupP;
+  }
+  backupUi().catch(() => {});
 
   let initP = null;
   window.dbMode = {

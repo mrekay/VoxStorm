@@ -14,7 +14,8 @@ const { IS_WIN, IS_MAC, fixUnixEnv, whereAll, userShell, shQuote } = require('./
 fixUnixEnv(); // macOS: a Finder-started app gets the login shell's PATH (claude, git, gh, brew)
 const { appIcon } = require('./icon');
 const pluginsModule = require('./plugins');
-pluginsModule.registerScheme(protocol); // custom schemes must be registered before 'ready'
+const previewModule = require('./preview');
+pluginsModule.registerScheme(protocol, [previewModule.PRIVILEGED]); // custom schemes must be registered before 'ready'
 
 // The app used to be called Claudelot: on the first start under the new name, move the old
 // settings folder (%APPDATA%\Claudelot) over so projects, settings and usage history stay.
@@ -1169,6 +1170,7 @@ function spawnTerminal(opts, owner) {
   // drop per-session markers in case VoxStorm itself was started from inside a Claude Code session
   const env = { ...process.env, CLAUDELOT: '1', FORCE_COLOR: '1' };
   for (const k of Object.keys(env)) if (k === 'CLAUDECODE' || /^CLAUDE_CODE_(CHILD_SESSION|ENTRYPOINT|SSE_PORT|SESSION_ID)/.test(k) || /^CODEX_(THREAD_ID|SANDBOX|MANAGED_)/.test(k)) delete env[k];
+  if (RUNTIMES) RUNTIMES.applyEnv(env); // VoxStorm's own PHP / Python first on PATH (runtimes.js; only for what VoxStorm starts)
   const p = pty.spawn(file, args, {
     name: 'xterm-256color',
     cols: Math.max(20, opts.cols || 120),
@@ -1206,7 +1208,7 @@ const ptyMeta = new Map(); // pty id -> { agent: 'Claude' | 'Codex', cwd } for t
 const agentNotes = new Set();
 function setupAgentLink() {
   AGENT = require('./agentlink')({
-    DATA, version: app.getVersion(),
+    DATA, version: app.getVersion(), openDbSync,
     getSsh: () => SSH, getDb: () => DB, getFtp: () => FTP,
     enabled: () => config.settings.agentLink !== false,
     sessionInfo: id => {
@@ -1219,6 +1221,7 @@ function setupAgentLink() {
     winFor: mode => ownerWin(mode),
     getDocker: () => DOCKER,
     getThemes: () => THEMES,
+    getRuntimes: () => RUNTIMES,
     // an agent's notify_user: a click brings its session's tab forward
     notifyTab: (title, body, ptyId) => {
       try {
@@ -1243,6 +1246,7 @@ function setupAgentLink() {
   return AGENT.start();
 }
 let DOCKER = null;
+let RUNTIMES = null; // portable PHP / Python (runtimes.js)
 let THEMES = null; // custom theme background images (themes.js)
 // Codex CLI sessions (OpenAI), shown and handled like Claude's
 const CODEX = require('./codex')({ config: () => config, hookPort: () => hookPort, buildPrompt: () => buildAppendPrompt(), encodeProjectDir });
@@ -1300,6 +1304,27 @@ async function quitFlow() {
   killAll();
   saveConfigNow();
   app.quit();
+}
+/* ---------------- schema compare & sync window (DB mode, like PhpStorm's) ---------------- */
+let dbSyncWin = null;
+function openDbSync(pre) {
+  if (alive(dbSyncWin)) {
+    if (pre) dbSyncWin.webContents.send('dbsync:prefill', pre);
+    if (dbSyncWin.isMinimized()) dbSyncWin.restore();
+    dbSyncWin.show(); dbSyncWin.focus(); return;
+  }
+  const w = dbSyncWin = new BrowserWindow({
+    ...(visibleBounds(config.dbSyncBounds) || { width: 1280, height: 820 }), minWidth: 860, minHeight: 520,
+    ...(IS_MAC ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 13 } } : { frame: false }),
+    backgroundColor: '#0b0a12', show: false, title: __('Şema karşılaştırma'), icon: appIcon(64, 1),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  w.loadFile(path.join(__dirname, '..', 'renderer', 'dbsync.html'), { query: pre ? { pre: JSON.stringify(pre) } : {} });
+  w.once('ready-to-show', () => w.show());
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.on('close', () => { config.dbSyncBounds = w.isMaximized() || w.isMinimized() ? w.getNormalBounds() : w.getBounds(); saveConfig(); });
+  w.on('closed', () => { if (dbSyncWin === w) dbSyncWin = null; });
 }
 /* ---------------- welcome window ---------------- */
 let welcome = null;
@@ -1638,6 +1663,7 @@ function registerIpc() {
   ipcMain.handle('git:diff', (_e, p, kind, f) => G.diff(p, kind, f));
   ipcMain.handle('git:stash', (_e, p, ref) => G.stash(p, ref));
   ipcMain.handle('github:info', (_e, p, force) => G.github(p, force));
+  require('./gitblame').ipc(ipcMain, { insideProject }); // git blame / file history of one file (gitblame.js)
   // a link clicked in terminal output (the window already asked the user)
   ipcMain.handle('shell:openLink', async (_e, url) => {
     url = String(url || '');
@@ -1661,6 +1687,16 @@ function registerIpc() {
     let st; try { st = await fs.promises.stat(p); } catch (_) { return { error: __('Bulunamadı: {path}', { path: p }) }; }
     if (st.isDirectory()) { const r = await shell.openPath(p); return r ? { error: r } : true; }
     shell.showItemInFolder(p); return true;
+  });
+  // DB mode: the schema compare window, and a script from it opened in a query tab of the DB mode
+  ipcMain.handle('dbsync:open', (_e, pre) => { openDbSync(pre && typeof pre === 'object' ? pre : null); return true; });
+  ipcMain.handle('dbsync:toEditor', async (_e, o) => {
+    const w = ownerWin('db'); if (!alive(w)) return false;
+    if (w.isMinimized()) w.restore();
+    w.show(); w.focus();
+    const arg = JSON.stringify({ sql: String((o && o.sql) || ''), connId: String((o && o.connId) || ''), db: String((o && o.db) || ''), title: String((o && o.title) || '') });
+    await w.webContents.executeJavaScript(`window.dbApi && window.dbApi.openInDbMode(${arg})`, true).catch(() => {});
+    return true;
   });
   ipcMain.handle('shell:openGithub', (_e, url) => { if (/^https:\/\/github\.com\//i.test(String(url))) shell.openExternal(url); });
 
@@ -1744,6 +1780,19 @@ function registerIpc() {
   ipcMain.on('welcome:min', () => welcome && welcome.minimize());
 
   const senderWin = e => { const w = BrowserWindow.fromWebContents(e.sender); return alive(w) ? w : null; };
+  // a small picture of a window for the mode switcher's hover preview: the asking window, or the
+  // window a mode was moved to (that one is live even when the asking window shows another mode)
+  ipcMain.handle('win:snap', async (e, mode) => {
+    const other = mode && modeWins.get(mode);
+    const w = alive(other) ? other : senderWin(e);
+    if (!alive(w) || w.isMinimized() || !w.isVisible()) return null;
+    try {
+      const img = await w.webContents.capturePage();
+      if (img.isEmpty()) return null;
+      const small = img.resize({ width: 520, quality: 'good' });
+      return { url: 'data:image/jpeg;base64,' + small.toJPEG(78).toString('base64'), live: w !== senderWin(e) };
+    } catch (_) { return null; }
+  });
   ipcMain.on('win:min', e => { const w = senderWin(e); if (w) w.minimize(); });
   ipcMain.on('win:max', e => { const w = senderWin(e); if (w) (w.isMaximized() ? w.unmaximize() : w.maximize()); });
   ipcMain.on('win:close', e => { const w = senderWin(e); if (w) w.close(); });
@@ -1796,7 +1845,7 @@ function registerIpc() {
     const st = await fsp.stat(file);
     if (st.size > 3 * 1024 * 1024) return { error: __('Dosya çok büyük (3 MB üstü).') };
     const buf = await fsp.readFile(file);
-    if (buf.subarray(0, 8000).includes(0)) return { error: __('İkili (binary) dosya, metin olarak açılamaz.') };
+    if (buf.subarray(0, 8000).includes(0)) return { error: __('İkili (binary) dosya, metin olarak açılamaz.'), binary: true, size: st.size, mtime: st.mtimeMs };
     return { text: buf.toString('utf8'), mtime: st.mtimeMs };
   });
   ipcMain.handle('fs:write', async (_e, file, text) => {
@@ -1816,11 +1865,15 @@ function registerIpc() {
   DB = require('./db')({ ipcMain, app, dialog, getWin: () => ownerWin('db'), DATA, getProjects: () => config.projects });
   // SSH mode: terminal + SFTP (PuTTY / WinSCP), tunnels, Remote Desktop launcher
   SSH = require('./ssh')({ ipcMain, dialog, getWin: () => ownerWin('ssh'), sendTo, DATA });
+  require('./sshlog')({ ipcMain, app, dialog, getWin: () => ownerWin('ssh'), getSsh: () => SSH, sendTo, DATA }); // SSH log viewer
   // IDE deployment (PhpStorm-like): FTP / FTPS / SFTP servers, mappings, sync, automatic upload
   FTP = require('./ftp')({ ipcMain, DATA, sendTo, getWin: () => ownerWin('ide'), insideProject });
   // Docker: containers on this computer and on open SSH sessions
   DOCKER = require('./docker')({ ipcMain, shell, getSsh: () => SSH });
   THEMES = require('./themes')({ ipcMain, dialog, BrowserWindow, DATA });
+  // portable PHP / Python downloaded into the data folder, put on PATH of the terminals and sessions
+  RUNTIMES = require('./runtimes')({ ipcMain, DATA, shell, fetch: (u, o) => require('electron').net.fetch(u, o), send });
+  previewModule({ protocol, getProjects: () => config.projects }); // voxpreview:// for the IDE's HTML preview
   pluginsModule({
     app, ipcMain, protocol, shell, dialog, getWin: () => win, DATA, insideProject, getProjects: () => config.projects,
     // the plugins folder as a project, under a readable name the first time it is added
@@ -1847,7 +1900,7 @@ function addProject(p, auto) {
 /* ---------------- start ---------------- */
 app.on('second-instance', () => showWindow());
 app.on('activate', () => showWindow()); // macOS: clicking the Dock icon brings the window back
-app.on('before-quit', () => { isQuitting = true; for (const [m, w] of modeWins) rememberBounds(m, w); killAll(); saveConfigNow(); if (U) U.onQuit(); if (SSH) SSH.shutdown(); if (FTP) FTP.shutdown(); if (DOCKER) DOCKER.shutdown(); });
+app.on('before-quit', () => { isQuitting = true; for (const [m, w] of modeWins) rememberBounds(m, w); killAll(); saveConfigNow(); if (U) U.onQuit(); if (SSH) SSH.shutdown(); if (FTP) FTP.shutdown(); if (DOCKER) DOCKER.shutdown(); if (RUNTIMES) RUNTIMES.shutdown(); });
 app.on('window-all-closed', e => e.preventDefault());
 
 /* ---------------- Start Menu shortcuts (notification name, icon, click target) ---------------- */

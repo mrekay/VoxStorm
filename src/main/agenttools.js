@@ -5,6 +5,7 @@
 const path = require('path');
 const fs = require('fs');
 const I18N = require('../i18n/i18n.js'); const __ = I18N.t;
+const GB = require('./gitblame'); // git blame / file history (read-only)
 
 const S = (description, properties = {}, required = []) => ({ description, inputSchema: { type: 'object', properties, required, additionalProperties: false } });
 const str = d => ({ type: 'string', description: d });
@@ -17,6 +18,7 @@ const tools = () => [
     path: str(__('Dosyanın tam yolu ya da oturum klasörüne göre göreli yolu')),
     line: num(__('İsteğe bağlı: gidilecek satır (1’den başlar)')),
     open_tab: bool(__('Varsayılan true: dosya editörde sekme olarak da açılır. false: yalnızca dosya ağacında yeri gösterilir (işaretlenir).')),
+    preview: bool(__('İsteğe bağlı: true ise HTML dosyası IDE’nin önizlemesinde (sayfa olarak, dosyalar değişince kendiliğinden yenilenir), Markdown dosyası biçimlendirilmiş görünümde açılır. Bir sayfa yaptığında ya da değiştirdiğinde kullanıcıya göstermek için kullan.')),
   }, ['path'])],
   ['highlight_lines', S(__('Bir dosyada bir ya da birkaç satır aralığını VoxStorm IDE’de renkli işaretler ve her aralığın altına senin notunu yazar (kod incelemesi gibi: "şu üç yere bak"). Bir önceki işaretleme kalkar; kullanıcı notlardaki × ile de kaldırabilir. Dosya bir proje içinde olmalı.'), {
     path: str(__('Dosyanın tam yolu ya da oturum klasörüne göre göreli yolu')),
@@ -77,6 +79,32 @@ const tools = () => [
   ['delete_theme', S(__('Kullanıcının kendi temalarından birini siler (id ya da ad; aynı adda birden çok varsa hepsi). Kullanıcıya VoxStorm’da onay sorulur. Hazır temalar silinmez.'), {
     theme: str(__('Temanın id’si (get_theme’deki custom listesinden) ya da adı')),
   }, ['theme'])],
+  // VoxStorm's portable PHP / Python (runtimes.js)
+  ['list_runtimes', S(__('VoxStorm’un kendi taşınabilir PHP ve Python sürümlerini listeler: kurulu sürümler, exe yolları, PATH klasörleri, varsayılanlar, makinede ayrıca kurulu olan php / python ve bu sistemde çevrimiçi kurulum yapılabilir mi. PHP ya da Python gerektiğinde makinede aramadan önce buna bak.'))],
+  ['install_runtime', S(__('VoxStorm’a taşınabilir bir PHP ya da Python sürümü indirip kurar (VoxStorm’un veri klasörüne; makinede başka hiçbir şey değişmez). Kullanıcıya VoxStorm’da onay sorulur. Kurulan sürüm, VoxStorm’dan sonra açılan terminallerin ve oturumların PATH’ine girer; bu oturumda exe’nin tam yolunu kullan.'), {
+    language: { type: 'string', enum: ['php', 'python'], description: 'php | python' },
+    version: str(__('İsteğe bağlı: sürüm (ör. "8.4" ya da "3.13.1"); boşsa en yenisi')),
+  }, ['language'])],
+  ['serve_script', S(__('Bir PHP sayfasını PHP’nin yerleşik sunucusunda (php -S 127.0.0.1:<port>, kök: dosyanın klasörü) VoxStorm’da görünür bir terminal sekmesinde başlatır ve sayfayı IDE önizlemesinde (ya da tarayıcıda) açar; aynı klasör için açık sunucu varsa onu kullanır. .py dosyası terminalde python ile çalıştırılır; .html dosyası ya da klasör için statik sunucu açılır. stop: true sunucuyu durdurur. Dosya VoxStorm’daki bir projenin içinde olmalı.'), {
+    path: str(__('Dosyanın (ya da klasörün) tam yolu veya oturum klasörüne göre göreli yolu')),
+    open: { type: 'string', enum: ['ide', 'browser', 'none'], description: __('Sayfa nerede açılsın: ide (varsayılan, IDE önizlemesi), browser, none') },
+    args: str(__('İsteğe bağlı: .py betiğine verilecek argümanlar')),
+    stop: bool(__('true: bu dosyanın klasöründeki sunucuyu durdur')),
+  }, ['path'])],
+  // git blame / file history of one file (gitblame.js), read-only
+  ['git_blame', S(__('Bir dosyanın git blame bilgisini döndürür (diskteki hâline göre): her satır aralığını hangi commit’in, kimin, ne zaman yazdığı ve commit özeti. Ardışık aynı commit satırları tek aralıkta birleşir; commit edilmemiş satırlarda commit null olur. Dosya VoxStorm’daki bir projenin içinde olmalı.'), {
+    path: str(__('Dosyanın tam yolu ya da oturum klasörüne göre göreli yolu')),
+    start_line: num(__('İsteğe bağlı: başlangıç satırı (1’den başlar)')),
+    end_line: num(__('İsteğe bağlı: bitiş satırı')),
+  }, ['path'])],
+  ['git_file_history', S(__('Bir dosyaya dokunan commitleri yeniden adlandırmaları da izleyerek (git log --follow) en yeniden eskiye döndürür: hash, yazar, tarih, özet, değişiklik türü ve o commit’teki dosya yolu. Dosya VoxStorm’daki bir projenin içinde olmalı.'), {
+    path: str(__('Dosyanın tam yolu ya da oturum klasörüne göre göreli yolu')),
+    limit: num(__('En çok kaç commit (varsayılan 50, en çok 500)')),
+  }, ['path'])],
+  ['show_blame', S(__('Bir dosyayı kullanıcının VoxStorm IDE’sinde açar ve git blame (annotate) sütununu açar: her satırın yanında commit, yazar ve tarih görünür. İstenirse bir satıra gidilir.'), {
+    path: str(__('Dosyanın tam yolu ya da oturum klasörüne göre göreli yolu')),
+    line: num(__('İsteğe bağlı: gidilecek satır (1’den başlar)')),
+  }, ['path'])],
   // these need the "SSH / DB for agents" setting (served with the SSH / DB tools)
   ['show_query', S(__('Bir SQL sorgusunu VoxStorm’un DB modunda, kullanıcının önünde bir sorgu sekmesinde açar; salt okunur bir sorguysa (SELECT, WITH, SHOW…) hemen çalıştırır ve sonuç tablo olarak görünür, değilse çalıştırmayı kullanıcıya bırakır. Kullanıcıya bir sonucu göstermek istediğinde db_query yerine bunu kullan.'), {
     connection: str(__('list_connections’taki id ya da ad')), sql: str(__('Sorgu')), database: str(__('İsteğe bağlı: veritabanı')),
@@ -89,7 +117,7 @@ const tools = () => [
   }, ['connection', 'remote_path', 'local_path']), 'link'],
 ].map(([name, def, group]) => ({ name, group: group || 'work', ...def }));
 
-module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getSsh, getDb, find, authorize, askOnce, clip }) {
+module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getRuntimes, getSsh, getDb, find, authorize, askOnce, clip }) {
   // a call into window.agentApi; front: bring the window forward, attention: flash and notify instead
   async function ui(win, fn, args, { front = false, attention = false, title = '' } = {}) {
     const w = win && !win.isDestroyed() ? win : null;
@@ -117,11 +145,12 @@ module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, g
   const H = {
     async show_file(a, info) {
       const fp = filePath(info, a.path);
-      const r = await ui(winFor('ide'), 'showFile', { path: fp, line: Math.max(0, Math.floor(Number(a.line) || 0)), openTab: a.open_tab !== false, by: info.agent }, { front: true });
-      const msg = a.open_tab === false
-        ? __('Dosya VoxStorm IDE’de dosya ağacında gösterildi (proje: {project}): {path}', { project: r.project, path: fp })
+      const r = await ui(winFor('ide'), 'showFile', { path: fp, line: Math.max(0, Math.floor(Number(a.line) || 0)), openTab: a.open_tab !== false, preview: a.preview === true ? true : a.preview === false ? false : null, by: info.agent }, { front: true });
+      if (r.preview) return __('Dosya VoxStorm IDE’de önizleme olarak açıldı (proje: {project}): {path}', { project: r.project, path: fp });
+      const msg = !r.opened
+        ? (a.open_tab === false ? '' : __('Bu dosya metin değil; editörde açılmadı. ') ) + __('Dosya VoxStorm IDE’de dosya ağacında gösterildi (proje: {project}): {path}', { project: r.project, path: fp })
         : __('Dosya VoxStorm IDE’de açıldı (proje: {project}): {path}', { project: r.project, path: fp });
-      return msg + (a.line ? __(' · satır {line}', { line: Math.floor(Number(a.line)) }) : '');
+      return msg + (a.line && r.opened ? __(' · satır {line}', { line: Math.floor(Number(a.line)) }) : '');
     },
     async highlight_lines(a, info) {
       const fp = filePath(info, a.path);
@@ -177,7 +206,9 @@ module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, g
         restart: () => __('{agent}, “{name}” konteynerini yeniden başlatmak istiyor.', vars),
       }[act];
       if (!message) throw new Error(__('Geçersiz işlem.'));
-      const ok = await askOnce(ptyId, 'docker:' + act + ':' + id, {
+      // the tick remembers the action for every container (start / stop / restart), not just this one
+      const ok = await askOnce(ptyId, 'docker:' + act, {
+        check: __('Bu oturumda bu tür işlemleri yeniden sorma: konteyner {action}', { action: act }),
         title: __('{agent} onay istiyor', { agent: info.agent }), icon: 'fa-cube', message: message(),
         detail: __('Oturum: {agent} · {project}', { agent: info.agent, project: info.project }), ok: __('İzin ver'), cancel: __('Hayır'),
       });
@@ -220,6 +251,58 @@ module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, g
       if (!(await authorize('db', c, ptyId, sql))) throw new Error(__('Kullanıcı “{name}” bağlantısının kullanılmasına izin vermedi.', { name: c.name }));
       const r = await ui(winFor('db'), 'showQuery', { connId: c.id, sql, database: a.database ? String(a.database) : '' }, { front: true });
       return r.ran ? __('Sorgu DB modunda açıldı ve çalıştırıldı; sonuç kullanıcının önünde.') : r.note;
+    },
+    async list_runtimes() { return json(getRuntimes().agentInfo()); },
+    async install_runtime(a, info, ptyId) {
+      const RT = getRuntimes(), lang = String(a.language || '');
+      if (lang !== 'php' && lang !== 'python') throw new Error(__('language php ya da python olmalı.'));
+      const want = String(a.version || '').trim();
+      const { versions, error } = await RT.online(lang);
+      const rel = !want ? versions[0] : versions.find(v => v.version === want) || versions.find(v => v.version.startsWith(want + '.'));
+      if (!rel) throw new Error(error || __('Bu sürüm indirilebilecekler arasında yok. Sürümler: {list}', { list: versions.map(v => v.version).join(', ') || '–' }));
+      const name = lang === 'php' ? 'PHP' : 'Python';
+      const ok = await askOnce(ptyId, 'runtime:' + lang + '@' + rel.version, {
+        title: __('{agent} onay istiyor', { agent: info.agent }), icon: 'fa-download',
+        message: __('{agent}, VoxStorm’a {name} {version} kurmak istiyor.', { agent: info.agent, name, version: rel.version }),
+        detail: __('İndirilip VoxStorm’un veri klasörüne açılır, makinede başka bir şey değişmez. Ayarlar → Çalışma ortamları’ndan kaldırabilirsin.') + '\n' + rel.url,
+        ok: __('Kur'), cancel: __('Hayır'),
+      });
+      if (!ok) throw new Error(__('Kullanıcı izin vermedi.'));
+      const r = await RT.install(lang, rel.version);
+      return __('{name} {version} kuruldu: {exe}', { name, version: r.version, exe: r.exe }) + (r.info ? '\n' + r.info : '') + '\n' + __('Bu oturumun PATH’inde değil; tam yolu kullan. Yeni açılan terminallerde ve oturumlarda doğrudan çalışır.');
+    },
+    async serve_script(a, info, ptyId) {
+      const fp = filePath(info, a.path), open = ['ide', 'browser', 'none'].includes(a.open) ? a.open : 'ide';
+      const r = await ui(winFor('ide'), 'serveScript', { path: fp, open, args: a.args ? String(a.args) : '', stop: !!a.stop, from: ptyId, by: info.agent }, { front: open === 'ide' });
+      if (r.stopped) return __('Sunucu durduruldu.');
+      if (!r.url) return __('“{title}” sekmesinde çalışıyor (id: {id}). Çıktı için read_terminal kullan.', { title: r.terminal.title, id: r.terminal.id });
+      return __('{url} adresinde çalışıyor (terminal: “{title}”, id: {id}){reused}. Hatalar için read_terminal kullan.', { url: r.url, title: r.terminal.title, id: r.terminal.id, reused: r.reused ? __(', zaten açıktı') : '' });
+    },
+    async git_blame(a, info) {
+      const fp = filePath(info, a.path);
+      const from = Math.floor(Number(a.start_line) || 0), to = Math.floor(Number(a.end_line) || 0);
+      const r = await GB.blame(fp, null, from || to ? { from: from || 1, to: to || from } : null);
+      if (!r.repo) throw new Error(__('Bu dosya bir git deposunda değil.'));
+      if (r.untracked) return __('Bu dosya git’te takip edilmiyor ya da henüz commit edilmedi: {path}', { path: fp });
+      const day = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+      const lines = r.groups.map(g => {
+        const c = r.commits[g.h];
+        return c.uncommitted ? { from: g.s, to: g.s + g.n - 1, commit: null, summary: __('Henüz commit edilmedi') }
+          : { from: g.s, to: g.s + g.n - 1, commit: c.short, author: c.author, date: day(c.at), summary: c.summary };
+      });
+      return clip(json({ file: r.rel, lines }), 100 * 1024);
+    },
+    async git_file_history(a, info) {
+      const fp = filePath(info, a.path);
+      const r = await GB.history(fp, 0, Math.min(500, Math.max(1, Math.floor(Number(a.limit) || 50))));
+      if (!r.repo) throw new Error(__('Bu dosya bir git deposunda değil.'));
+      if (!r.commits.length) return __('Bu dosyaya dokunan commit yok: {path}', { path: fp });
+      return clip(json({ file: r.rel, commits: r.commits.map(c => ({ hash: c.hash, author: c.author, date: new Date(c.at).toISOString().replace(/\.\d+Z$/, 'Z'), subject: c.subject, change: c.status, path: c.path, renamed_from: c.from || undefined })) }), 100 * 1024);
+    },
+    async show_blame(a, info) {
+      const fp = filePath(info, a.path);
+      const r = await ui(winFor('ide'), 'showBlame', { path: fp, line: Math.max(0, Math.floor(Number(a.line) || 0)), by: info.agent }, { front: true });
+      return __('Dosya VoxStorm IDE’de git blame sütunuyla açıldı (proje: {project}): {path}', { project: r.project, path: fp });
     },
     async ssh_upload(a, info, ptyId) { return sftp('put', a, info, ptyId); },
     async ssh_download(a, info, ptyId) { return sftp('get', a, info, ptyId); },

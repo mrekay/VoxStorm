@@ -800,6 +800,7 @@ module.exports = function registerSsh({ ipcMain, dialog, getWin, send, sendTo, D
     agentList, agentExec, agentSftp, agentLoginPassword, agentSudoPassword, agentSudoAuto, setSudoPassword, setSudoAuto, setAiAccess,
     addChannel, execPty, execOut, execStream,
     hasSession: sid => sessions.has(sid),
+    sessionClient: sid => { const x = sessions.get(sid); return x && !x.closed ? { client: x.client, hostId: x.hostId } : null; }, // sshlog.js
     sessionWc: sid => (sessions.get(sid) || {}).wc,
     hostLabel: sid => { const x = sessions.get(sid); const h = x && hostById(x.hostId); return h ? label(h) : ''; },
     shutdown() {

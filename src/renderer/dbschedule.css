@@ -1,0 +1,38 @@
+/* VoxStorm DB mode: scheduled backups (dbschedule.js; loaded by it). Builds on db.css dialog styles. */
+.db-dlg.db-sch-dlg{width:min(760px,100%)}
+.db-sch-list{display:grid;gap:8px;max-height:min(56vh,520px);overflow:auto;padding-right:2px}
+.db-sch-empty{padding:18px 4px;text-align:center}
+.db-sch-row{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface-2)}
+.db-sch-row.off .db-sch-main{opacity:.65}
+.db-sch-main{flex:1;min-width:0;display:grid;gap:3px}
+.db-sch-t{display:flex;align-items:center;gap:8px;min-width:0}
+.db-sch-t b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db-sch-t .db-grow{flex:1}
+.db-sch-s{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db-sch-w{color:var(--warn);font-size:11.5px;line-height:1.4}
+.db-sch-e{color:var(--danger);font-size:11.5px;line-height:1.4;word-break:break-word;white-space:pre-wrap}
+.db-sch-acts{display:flex;flex-wrap:wrap;gap:2px;flex:none;max-width:120px;justify-content:flex-end}
+.db-sch-acts .db-ib:hover:not(:disabled){background:var(--hover);color:var(--fg)}
+.db-sch-acts .db-ib:disabled{opacity:.4;cursor:default}
+.db-sch-pill{flex:none;display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:99px;font-size:10.5px;font-weight:600;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.db-sch-pill.on{color:var(--ok);background:var(--ok-soft);border-color:transparent}
+.db-sch-pill.run{color:var(--accent);border-color:var(--accent)}
+.db-sch-pill.warn{color:var(--warn);background:var(--warn-soft);border-color:transparent}
+.db-sch-ok{color:var(--ok)}
+.db-sch-warn{color:var(--warn)}
+.db-sch-bad{color:var(--danger)}
+.db-sch-log{display:grid;gap:3px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
+.db-sch-lf{color:var(--muted);font-size:11.5px;word-break:break-all}
+.db-sch-lf span{font-family:var(--f-mono);font-size:11px}
+/* the form */
+.db-sch-dbs{max-height:150px}
+.db-sch-dbs.dis{opacity:.5}
+.db-sch-days{display:flex;flex-wrap:wrap;gap:4px 14px}
+.db-sch-folder{display:flex;gap:6px}
+.db-sch-folder input{flex:1;min-width:0}
+.db-sch-folder .btn{flex:none}
+.db-sch-form .db-sch-w7,.db-sch-form .db-sch-h,.db-sch-form .db-sch-tl2{display:none}
+.db-sch-form.k-weekly .db-sch-w7,.db-sch-form.k-hours .db-sch-h{display:grid}
+.db-sch-form.k-hours .db-sch-tl{display:none}
+.db-sch-form.k-hours .db-sch-tl2{display:block}
+.db-modal .db-errbox[hidden]{display:none}

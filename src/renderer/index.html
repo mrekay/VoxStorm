@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; font-src 'self' data:; frame-src voxplugin:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file:; font-src 'self' data:; frame-src voxplugin: voxpreview: http://127.0.0.1:* http://localhost:*">
 <title>VoxStorm</title>
 <link rel="stylesheet" href="../../node_modules/@fortawesome/fontawesome-free/css/all.min.css">
 <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
@@ -12,10 +12,12 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="db.css">
 <link rel="stylesheet" href="ssh.css">
+<link rel="stylesheet" href="sshlog.css">
 <link rel="stylesheet" href="docker.css">
 <link rel="stylesheet" href="whatsnew.css">
 <link rel="stylesheet" href="tabgroups.css">
 <link rel="stylesheet" href="ftp.css">
+<link rel="stylesheet" href="gitblame.css">
 </head>
 <body>
 <div class="window" id="win">
@@ -139,6 +141,7 @@
           <dl class="en-keys"><dt>Dosyaya git</dt><dd><kbd>Ctrl</kbd><kbd>P</kbd></dd><dt>Projede ara</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd></dd><dt>Gezgini aç / kapat</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></dd><dt>Yeni dosya, klasör</dt><dd>gezginde sağ tık</dd></dl></div></div>
         <article class="md-view" id="mdView" hidden></article>
         <div class="img-view" id="imgView" hidden></div>
+        <div class="html-view" id="htmlView" hidden></div>
       </div>
       <div class="ed-status" id="edStatus" hidden></div>
       <section class="db idb-res" id="idbRes" aria-label="DB sorgu paneli" hidden></section>
@@ -306,14 +309,18 @@
 <script src="termpaths.js"></script>
 <script src="app.js"></script>
 <script src="tabgroups.js"></script>
+<script src="modepeek.js"></script>
 <script src="db.js"></script>
 <script src="ssh.js"></script>
+<script src="sshlog.js"></script>
 <script src="docker.js"></script>
 <script src="whatsnew.js"></script>
 <script src="closedtabs.js"></script>
 <script src="idedb.js"></script>
 <script src="ftp.js"></script>
 <script src="plugins.js"></script>
+<script src="runtimes.js"></script>
 <script src="agentapi.js"></script>
+<script src="gitblame.js"></script>
 </body>
 </html>

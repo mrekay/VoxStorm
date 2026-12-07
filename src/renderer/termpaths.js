@@ -1,6 +1,7 @@
 /* Plain file and folder paths in terminal output become links (Claude: "APK burada: C:\…\apk\debug").
-   Ctrl+click (Cmd on macOS): a folder opens in the file manager, a file of a project opens in the IDE
-   (at its line for "src/x.js:49"), any other file is shown selected in its folder.
+   Ctrl+click (Cmd on macOS): a folder opens in the file manager, a text file of a project opens in the IDE
+   (at its line for "src/x.js:49"), any other file (outside the projects, or one the IDE cannot edit:
+   an APK, a ZIP, a PDF…) is shown selected in its folder.
    Only paths that really exist are linked: candidates are checked with the main process (path:probe),
    which also settles paths with spaces and paths that the program broke over two lines — Claude's
    text wraps long paths with a newline and an indent, so a word that runs to the right edge is also
@@ -162,7 +163,7 @@
           const links = all.filter(c => !all.some(o => inside(c, o)))
             .filter(c => c.start.y <= y && c.end.y >= y)
             .map(c => {
-              const inProject = !c.dir && typeof termFileProject === 'function' && !!termFileProject(c.path);
+              const inProject = !c.dir && typeof termFileProject === 'function' && !!termFileProject(c.path) && ideCanOpen(c.path);
               return {
                 range: { start: { x: c.start.x, y: c.start.y }, end: { x: c.end.x + (c.end.w > 1 ? 1 : 0), y: c.end.y } },
                 text: c.path,

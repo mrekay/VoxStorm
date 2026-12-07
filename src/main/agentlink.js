@@ -14,7 +14,7 @@ const I18N = require('../i18n/i18n.js'); const __ = I18N.t;
 const MAX_TEXT = 100 * 1024; // characters of tool output sent back
 const toml = s => JSON.stringify(String(s));
 
-module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocker, getThemes, enabled, sessionInfo, notify, notifyTab, winFor, onAccessChanged, version }) {
+module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocker, getThemes, getRuntimes, enabled, sessionInfo, notify, notifyTab, winFor, onAccessChanged, version, openDbSync }) {
   const token = crypto.randomBytes(18).toString('hex');
   const DIR = path.join(DATA, 'mcp');
   let port = 0;
@@ -108,17 +108,30 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
     pending.set(pk, p);
     return p;
   }
-  // a query that can delete data is asked about every time, even on an allowed connection
+  // a risky action (deleting, a destructive query…) is asked about each time, but the dialog has a
+  // "don't ask again for this kind in this session" tick: ten deletes in a row need one yes, not ten.
+  // `kind` is what is remembered (e.g. 'ftp-delete:<server id>'), `label` names it in the tick box.
+  // Remembered per session only (released with the session, see release()).
+  async function confirmKind(ptyId, kind, label, opts) {
+    const key = 'kind:' + kind;
+    const set = approved.get(ptyId);
+    if (set && set.has(key)) return true;
+    const r = await showBox(sessionInfo(ptyId), Object.assign({ focusCancel: true }, opts, {
+      check: __('Bu oturumda bu tür işlemleri yeniden sorma: {what}', { what: label }),
+    }));
+    if (r.ok && r.checked) { if (!approved.has(ptyId)) approved.set(ptyId, new Set()); approved.get(ptyId).add(key); }
+    return r.ok;
+  }
+  // a query that can delete data is asked about (on an allowed connection too), once per kind per session if ticked
   async function confirmDanger(ptyId, item, notes, sql) {
     const info = sessionInfo(ptyId);
-    const r = await showBox(info, {
+    return confirmKind(ptyId, 'db-danger:' + item.id, __('“{name}” üzerinde veri silebilecek sorgular', { name: item.name }), {
       title: __('{agent} onay istiyor', { agent: info.agent }), danger: true,
       message: __('{agent}, “{name}” üzerinde veri silebilecek bir sorgu çalıştırmak istiyor.', { agent: info.agent, name: item.name }),
       detail: __('Bağlantı: {label}', { label: item.label }) + '\n\n' + notes.map(n => '• ' + n).join('\n'),
       code: clip(sql, 1500),
       ok: __('Çalıştır'), cancel: __('Vazgeç'),
     });
-    return r.ok;
   }
   const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
   /* sudo on SSH hosts: there is no terminal to type a password into, so VoxStorm asks the user (its own
@@ -248,6 +261,24 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
         required: ['connection', 'sql'], additionalProperties: false,
       },
     },
+    {
+      name: 'db_schema_compare',
+      description: __('İki veritabanının yapısını (tablolar, sütunlar, anahtarlar, indeksler, görünümler, yordamlar, fonksiyonlar, tetikleyiciler) karşılaştırır ve hedefi kaynağa benzetecek SQL script’ini döndürür; hiçbir şeyi değiştirmez. Script’i çalıştırmak için db_query’yi hedef bağlantıyla kullan (silme içeren ifadeler kullanıcıya sorulur) ya da open_window ile kullanıcıya VoxStorm’un karşılaştırma penceresini aç. İki taraf aynı türde olmalı (MySQL/MariaDB, PostgreSQL ya da MSSQL).'),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          source: { type: 'string', description: __('Kaynak bağlantı (list_connections’taki id ya da ad)') },
+          source_database: { type: 'string', description: __('Kaynak veritabanı (boşsa bağlantının varsayılanı)') },
+          target: { type: 'string', description: __('Hedef bağlantı (list_connections’taki id ya da ad; kaynakla aynı olabilir)') },
+          target_database: { type: 'string', description: __('Hedef veritabanı') },
+          source_schema: { type: 'string', description: __('İsteğe bağlı, PostgreSQL / MSSQL: kaynak şema (varsayılan public / dbo)') },
+          target_schema: { type: 'string', description: __('İsteğe bağlı, PostgreSQL / MSSQL: hedef şema') },
+          include_drops: { type: 'boolean', description: __('true: yalnız hedefte olan nesneleri silen ifadeler de script’e girer (varsayılan false)') },
+          open_window: { type: 'boolean', description: __('true: kullanıcıya VoxStorm’un şema karşılaştırma penceresi bu iki tarafla açılır') },
+        },
+        required: ['source', 'target'], additionalProperties: false,
+      },
+    },
   ];
 
   // kind: 'ssh' | 'db'
@@ -263,10 +294,29 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
     return x;
   }
   // workspace tools: IDE, git, questions, terminals, Docker, plugins (agenttools.js)
-  const WT = require('./agenttools')({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getSsh, getDb, find, authorize, askOnce, clip });
+  const WT = require('./agenttools')({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getRuntimes, getSsh, getDb, find, authorize, askOnce, confirmKind, clip });
   // FTP / FTPS / SFTP deployment servers of the IDE (agentftp.js)
-  const FT = require('./agentftp')({ getFtp, authorize, sessionInfo, showBox, clip, MAX_TEXT });
+  const FT = require('./agentftp')({ getFtp, authorize, sessionInfo, showBox, confirmKind, clip, MAX_TEXT });
+  // database backup / restore (agentdbbackup.js, dbbackup.js)
+  const BK = require('./agentdbbackup')({ getDb, find, authorize, sessionInfo, showBox, confirmKind, clip });
+  // SSH logs: read / follow a log, open the live viewer (agentsshlog.js, sshlog.js)
+  const LG = require('./agentsshlog')({ getSsh, find, authorize, sshRun: (...x) => sshRun(...x), winFor, sessionInfo, clip, MAX_TEXT });
   const secs = (v, def) => Math.max(5, Math.min(900, Number(v) || def));
+  // db_query, and run_saved_query through the same authorization, read-only rules and danger questions
+  async function dbQuery(c, sql, a, ptyId) {
+    if (!sql.trim()) throw new Error(__('Sorgu boş.'));
+    if (!(await authorize('db', c, ptyId, sql))) throw new Error(__('Kullanıcı “{name}” bağlantısının kullanılmasına izin vermedi.', { name: c.name }));
+    const info = sessionInfo(ptyId);
+    const r = await getDb().agentQuery(c.id, sql, {
+      session: ptyId, by: info.agent, db: a.database ? String(a.database) : '',
+      maxRows: Math.max(1, Math.min(5000, Number(a.max_rows) || 200)),
+      timeout: secs(a.timeout_sec, 120) * 1000,
+      confirm: notes => confirmDanger(ptyId, c, notes, sql),
+    });
+    return { text: clip(formatQuery(r), MAX_TEXT), isError: r.failed };
+  }
+  // query history and saved queries (agentdbqueries.js, dbhistory.js)
+  const QH = require('./agentdbqueries')({ getDb, find, authorize, sessionInfo, dbQuery, clip, MAX_TEXT });
 
   async function callTool(name, a, ptyId) {
     a = a || {};
@@ -276,6 +326,9 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
     }
     if (!enabled()) throw new Error(__('VoxStorm bağlantılarının ajanlarla kullanımı Ayarlar’da kapatılmış.'));
     if (FT.has(name)) return FT.call(name, a, ptyId);
+    if (BK.has(name)) return BK.call(name, a, ptyId);
+    if (LG.has(name)) return LG.call(name, a, ptyId);
+    if (QH.has(name)) return QH.call(name, a, ptyId);
     if (name === 'list_connections') {
       const ssh = getSsh().agentList(), db = getDb().agentList();
       const note = c => (c.aiAccess === 'allow' ? __('izinli') : __('ilk kullanımda sorulur'));
@@ -297,19 +350,19 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
       if (!r.stdout && !r.stderr) parts.push(__('(çıktı yok)'));
       return { text: parts.join('\n'), isError: r.code !== 0 };
     }
-    if (name === 'db_query') {
-      const c = find(getDb().agentList(), a.connection, 'db');
-      const sql = String(a.sql || '');
-      if (!sql.trim()) throw new Error(__('Sorgu boş.'));
-      if (!(await authorize('db', c, ptyId, sql))) throw new Error(__('Kullanıcı “{name}” bağlantısının kullanılmasına izin vermedi.', { name: c.name }));
-      const info = sessionInfo(ptyId);
-      const r = await getDb().agentQuery(c.id, sql, {
-        session: ptyId, by: info.agent, db: a.database ? String(a.database) : '',
-        maxRows: Math.max(1, Math.min(5000, Number(a.max_rows) || 200)),
-        timeout: secs(a.timeout_sec, 120) * 1000,
-        confirm: notes => confirmDanger(ptyId, c, notes, sql),
-      });
-      return { text: clip(formatQuery(r), MAX_TEXT), isError: r.failed };
+    if (name === 'db_query') return dbQuery(find(getDb().agentList(), a.connection, 'db'), String(a.sql || ''), a, ptyId);
+    if (name === 'db_schema_compare') {
+      const list = getDb().agentList();
+      const s = find(list, a.source, 'db'), t = find(list, a.target, 'db');
+      for (const c of s.id === t.id ? [s] : [s, t]) {
+        if (!(await authorize('db', c, ptyId, __('(şema karşılaştırma: yalnızca yapı okunur)')))) throw new Error(__('Kullanıcı “{name}” bağlantısının kullanılmasına izin vermedi.', { name: c.name }));
+      }
+      const src = { id: s.id, db: a.source_database ? String(a.source_database) : '', schema: a.source_schema ? String(a.source_schema) : '' };
+      const tgt = { id: t.id, db: a.target_database ? String(a.target_database) : '', schema: a.target_schema ? String(a.target_schema) : '' };
+      const r = await getDb().agentSchema(src, tgt, { drops: !!a.include_drops });
+      if (a.open_window && openDbSync) openDbSync({ connId: s.id, db: src.db, target: { connId: t.id, db: tgt.db } });
+      const head = __('Kaynak: {s}\nHedef: {t}\n{n} fark.', { s: r.source, t: r.target, n: r.items.length });
+      return clip(head + '\n\n' + JSON.stringify(r.items, null, 1) + (r.script ? '\n\n' + __('--- hedef için script ({n} ifade) ---', { n: r.statements }) + '\n' + r.script : ''), MAX_TEXT);
     }
     throw new Error(__('Bilinmeyen araç: {name}', { name }));
   }
@@ -330,7 +383,10 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
   }
 
   /* ---------------- MCP over HTTP ---------------- */
-  const INSTRUCTIONS = () => __('Bu oturum VoxStorm’un içinde çalışıyor ve VoxStorm’u kullanabilirsin: dosyaları kullanıcının önünde IDE’de aç ya da işaretle (show_file, highlight_lines), kullanıcının açık dosyasını ve seçimini oku (get_editor_state), değişiklikleri git penceresinde göster ve onay iste (show_diff), soru sor (ask_user), iş bitince bildirim gönder (notify_user), görünür terminalde komut çalıştır ve terminalleri oku (run_in_terminal, read_terminal), diğer oturumlarla haberleş (send_to_session), Docker konteynerlerine bak (docker_*), eklenti araçlarını kullan (list_plugin_tools), VoxStorm’un arayüz temasını tasarla (get_theme, save_theme). Kullanıcıya bir şey göstermek ya da sormak gerektiğinde terminal metni yerine bu araçları tercih et. VoxStorm’da kayıtlı SSH sunucuları, veritabanı bağlantıları ve FTP / SFTP deployment sunucuları (ftp_*, deploy_upload): Önce list_connections ile hangi bağlantıların olduğuna bak. Bağlantı adresi ve parolası sana verilmez; komutu ya da sorguyu VoxStorm çalıştırır ve çıktıyı döndürür. Bir bağlantıyı ilk kullanışta kullanıcıya VoxStorm’da onay sorulur.');
+  const INSTRUCTIONS = () => __('Bu oturum VoxStorm’un içinde çalışıyor ve VoxStorm’u kullanabilirsin: dosyaları kullanıcının önünde IDE’de aç ya da işaretle (show_file, highlight_lines), kullanıcının açık dosyasını ve seçimini oku (get_editor_state), değişiklikleri git penceresinde göster ve onay iste (show_diff), soru sor (ask_user), iş bitince bildirim gönder (notify_user), görünür terminalde komut çalıştır ve terminalleri oku (run_in_terminal, read_terminal), diğer oturumlarla haberleş (send_to_session), Docker konteynerlerine bak (docker_*), eklenti araçlarını kullan (list_plugin_tools), VoxStorm’un arayüz temasını tasarla (get_theme, save_theme). Kullanıcıya bir şey göstermek ya da sormak gerektiğinde terminal metni yerine bu araçları tercih et. VoxStorm’da kayıtlı SSH sunucuları, veritabanı bağlantıları ve FTP / SFTP deployment sunucuları (ftp_*, deploy_upload): Önce list_connections ile hangi bağlantıların olduğuna bak. Bağlantı adresi ve parolası sana verilmez; komutu ya da sorguyu VoxStorm çalıştırır ve çıktıyı döndürür. Bir bağlantıyı ilk kullanışta kullanıcıya VoxStorm’da onay sorulur.')
+    // runtimes (runtimes.js): a separate sentence, so the text above keeps its translations
+    + ' ' + __('PHP ya da Python gerektiğinde (php -l, betik çalıştırma) makinede aramak yerine önce list_runtimes’a bak: VoxStorm’un kendi taşınabilir sürümleri ve yolları orada; yoksa install_runtime ile kurmayı önerebilirsin (kullanıcıya sorulur). Bir PHP / Python sayfasını ya da betiğini kullanıcıya çalıştırıp göstermek için serve_script kullan.')
+    + ' ' + __('Bir HTML dosyasını kullanıcıya IDE’de sayfa olarak göstermek için show_file’ı preview: true ile çağır. İki veritabanının şemasını (tablolar, görünümler, rutinler) karşılaştırıp eşitleme script’i almak için db_schema_compare kullan; open_window: true sonucu kullanıcıya ayrı karşılaştırma penceresinde açar.');
   async function rpc(msg, ptyId) {
     const { id, method, params } = msg || {};
     const ok = result => ({ jsonrpc: '2.0', id, result });
@@ -345,7 +401,7 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
       });
     }
     if (method === 'ping') return ok({});
-    if (method === 'tools/list') return ok({ tools: enabled() ? [...WT.tools(true), ...TOOLS(), ...FT.tools()] : WT.tools(false) });
+    if (method === 'tools/list') return ok({ tools: enabled() ? [...WT.tools(true), ...TOOLS(), ...FT.tools(), ...BK.tools(), ...QH.tools(), ...LG.tools()] : WT.tools(false) });
     if (method === 'resources/list') return ok({ resources: [] });
     if (method === 'prompts/list') return ok({ prompts: [] });
     if (method === 'tools/call') {

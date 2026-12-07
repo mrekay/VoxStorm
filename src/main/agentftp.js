@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const I18N = require('../i18n/i18n.js'); const __ = I18N.t;
 
-module.exports = function agentFtp({ getFtp, authorize, sessionInfo, showBox, clip, MAX_TEXT }) {
+module.exports = function agentFtp({ getFtp, authorize, sessionInfo, showBox, confirmKind, clip, MAX_TEXT }) {
   const F = () => getFtp().agent;
   const str = d => ({ type: 'string', description: d });
   const S = (description, props, required) => ({ description, inputSchema: { type: 'object', properties: props, required, additionalProperties: false } });
@@ -76,12 +76,12 @@ module.exports = function agentFtp({ getFtp, authorize, sessionInfo, showBox, cl
       const s = await use(a, ptyId, __('Sil: {path}', { path: a.path }));
       const rp = F().resolvePath(s.id, a.path);
       const info = sessionInfo(ptyId);
-      const r = await showBox(info, {
+      const ok = await confirmKind(ptyId, 'ftp-delete:' + s.id, __('“{name}” sunucusunda silme', { name: s.name }), {
         title: __('{agent} onay istiyor', { agent: info.agent }), danger: true,
         message: __('{agent}, “{name}” sunucusunda bir dosyayı ya da klasörü silmek istiyor.', { agent: info.agent, name: s.name }),
         code: rp, ok: __('Sil'), cancel: __('Vazgeç'),
       });
-      if (!r.ok) throw new Error(__('Kullanıcı silmeye izin vermedi.'));
+      if (!ok) throw new Error(__('Kullanıcı silmeye izin vermedi.'));
       return __('Silindi: {path}', { path: await F().remove(s.id, a.path) });
     },
     async ftp_mkdir(a, ptyId) {

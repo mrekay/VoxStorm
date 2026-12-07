@@ -8,6 +8,20 @@
   // try: what the "Dene" button does (optional)
   const NOTES = [
     {
+      id: '2026-12-08', title: __('Sürüm {v}', { v: '1.3.0' }), date: '2026-12-08',
+      items: [
+        { icon: 'fa-solid fa-eye', title: __('IDE’de HTML önizleme'), text: __('HTML dosyasında Kod / Önizleme arasında geç; kaydedince önizleme kendiliğinden yenilenir, istersen tarayıcıda aç. Claude da bir sayfayı sana önizleme olarak açabilir.'), try: () => setMode('ide') },
+        { icon: 'fa-brands fa-php', title: __('Gömülü PHP ve Python'), text: __('Bilgisayarında PHP ya da Python yoksa Ayarlar → Çalışma ortamları’ndan istediğin sürümü indir; VoxStorm’dan açılan terminaller ve Claude oturumları doğrudan kullanır. PHP sayfasını IDE’de çalıştırıp önizle. Gerekirse Visual C++ çalışma zamanını da kendisi kurar.'), try: () => openSettings() },
+        { icon: 'fa-solid fa-code-compare', title: __('Şema karşılaştırma ve senkronizasyon'), text: __('İki veritabanının yapısını ayrı bir pencerede karşılaştır: farkları yan yana gör, her nesne için yönü seç, senkronizasyon script’ini incele ve çalıştır. DB gezgininde veritabanına sağ tık → Şema karşılaştır.'), try: () => setMode('db') },
+        { icon: 'fa-solid fa-box-archive', title: __('Veritabanı yedeği ve zamanlanmış yedek'), text: __('Veritabanına sağ tık → Yedek al / Yedekten geri yükle; MySQL, MariaDB, PostgreSQL ve SQL Server, harici araç gerekmeden. Zamanlanmış yedeklerle her gece ya da her hafta otomatik yedek alınır, eski yedekler silinir.'), try: () => setMode('db') },
+        { icon: 'fa-solid fa-clock-rotate-left', title: __('Sorgu geçmişi ve kayıtlı sorgular'), text: __('Çalıştırdığın her sorgu geçmişte; sık kullandıklarını klasörlere kaydet (Ctrl+S). Claude da kayıtlı sorguları çalıştırabilir ve yeni sorgu kaydedebilir.'), try: () => setMode('db') },
+        { icon: 'fa-solid fa-code-branch', title: __('Git blame ve dosya geçmişi'), text: __('IDE’de her satırı kimin, ne zaman değiştirdiğini gör; dosyanın geçmişindeki bir sürümü aç ya da mevcut hâliyle karşılaştır.'), try: () => setMode('ide') },
+        { icon: 'fa-solid fa-scroll', title: __('SSH log izleyici'), text: __('Sunucudaki bir log dosyasını ya da servisi canlı izle: filtre, regex, hata ve uyarı renkleri, duraklat. Claude da logları okuyabilir.'), try: () => setMode('ssh') },
+        { icon: 'fa-solid fa-check-double', title: __('Toplu onay'), text: __('Claude art arda silme gibi işlemler yaparken onay penceresinde “Bu oturumda bu tür işlemleri yeniden sorma” kutusunu işaretle; aynı türden işlemler bir daha sorulmaz.') },
+      ],
+      small: [__('Mod düğmelerinin üzerine gelince modun küçük görüntüsü çıkıyor.'), __('IDE’nin açamadığı dosyalar (APK, EXE, ZIP…) terminalde tıklanınca klasöründe gösteriliyor.'), __('Proje ağacında ana klasör en üstte; deployment ana klasöre de ayarlanabiliyor.'), __('Proje ekleyince o projede oturum hemen açılıyor.'), __('Sekme şeridindeki + düğmesi proje listesini kendi altında açıyor.'), __('Dar panel başlıklarında düğmeler “⋯” menüsüne geçiyor.')],
+    },
+    {
       id: '2026-11-25c', title: __('Sürüm {v}', { v: '1.2.2' }), date: '2026-11-25',
       items: [
         { icon: 'fa-solid fa-clone', title: __('Claude temayı kopyalamadan günceller'), text: __('Claude aynı adla bir tema kaydedince yenisi eklenmez, o tema güncellenir; önceki kopyalar ve kullanılmayan resimleri temizlenir. Claude artık bir temayı silebilir de (her seferinde sana sorulur).') },

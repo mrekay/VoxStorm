@@ -59,9 +59,9 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
 };
 
-// must run before app 'ready'
-function registerScheme(protocol) {
-  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+// must run before app 'ready'; Electron keeps only the last call's list, so other schemes come along (extra)
+function registerScheme(protocol, extra = []) {
+  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }, ...extra]);
 }
 
 module.exports = function plugins({ app, ipcMain, protocol, shell, dialog, getWin, DATA, insideProject, ensureProject, getProjects }) {
@@ -396,11 +396,19 @@ module.exports = function plugins({ app, ipcMain, protocol, shell, dialog, getWi
     running.delete(id);
   });
 
-  // a plugin's frames may only ever show voxplugin:// pages
+  // a plugin's frames may only ever show voxplugin:// pages; outside a plugin's frame, the IDE's
+  // preview may also show a project page (voxpreview://, preview.js) or a server on this computer
+  // (PHP / Python run from the IDE)
+  const PREVIEW = /^(voxpreview:\/\/|https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$))/i;
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-frame-navigate', ev => {
       if (ev.isMainFrame) return;
-      if (!String(ev.url).startsWith(SCHEME + '://')) ev.preventDefault();
+      const url = String(ev.url);
+      if (url.startsWith(SCHEME + '://')) return;
+      let p = ev.frame && ev.frame.parent, inPlugin = false;
+      while (p) { if (String(p.url).startsWith(SCHEME + '://')) { inPlugin = true; break; } p = p.parent; }
+      if (!inPlugin && PREVIEW.test(url)) return;
+      ev.preventDefault();
     });
   });
 

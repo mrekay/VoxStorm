@@ -109,6 +109,21 @@ module.exports = function registerIde({ ipcMain, shell, insideProject, isProject
   });
 
   ipcMain.handle('fs:reveal', (_e, p) => { shell.showItemInFolder(guard(p)); return true; });
+  /* a project file the IDE cannot edit, in its default app; never anything that would run as a program */
+  const RUNS = /\.(exe|com|scr|pif|msi|msix|msixbundle|appx|appxbundle|bat|cmd|ps1|psm1|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|lnk|url|reg|cpl|inf|jar|apk|aab|xapk|sh|bash|py|pyw|app|command|desktop|run|appimage|deb|rpm)$/i;
+  ipcMain.handle('fs:openDefault', async (_e, p) => {
+    p = guard(p);
+    if (RUNS.test(p)) return { error: __('Bu dosya bir program olarak çalışabilir; VoxStorm onu açmaz. Klasöründe gösterebilirsin.') };
+    const r = await shell.openPath(p);
+    return r ? { error: r } : true;
+  });
+  /* an HTML file of a project in the default web browser */
+  ipcMain.handle('fs:openBrowser', async (_e, p) => {
+    p = guard(p);
+    if (!/\.(html?|xhtml|svg)$/i.test(p)) return { error: __('Yalnızca HTML dosyaları tarayıcıda açılır.') };
+    await shell.openExternal(require('url').pathToFileURL(p).href);
+    return true;
+  });
 
   /* git status per file, for colours in the tree and the tabs (read-only) */
   ipcMain.handle('ide:git', (_e, root) => {

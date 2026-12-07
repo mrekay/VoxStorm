@@ -183,7 +183,7 @@ function dockRender(D) {
           if (x.g.fixed) sec.dataset.fixed = '1'; else if (!maxed) sec.style.flex = '0 0 auto';
         }
         const tabs = x.views.map(k => { const inf = dockInfo(k); return `<button class="dg-tab ${k === active ? 'on' : ''}" draggable="true" data-dview="${dockEsc(k)}" title="${dockEsc(inf.name)}"><i class="${dockEsc(inf.icon)}"></i><span>${dockEsc(x.views.length > 1 ? inf.short : inf.name)}</span><b class="dg-n" data-badge="${dockEsc(k)}" hidden></b></button>`; }).join('');
-        sec.innerHTML = `<header class="dg-head" draggable="true" data-dview="${dockEsc(active)}"><button class="dg-fold" data-dfold="${dockEsc(active)}" title="${dockEsc(min ? __('Aç') : __('Katla (yerinde kalır)'))}" aria-expanded="${!min}"><i class="fa-solid fa-chevron-${min ? 'right' : 'down'}"></i></button><div class="dg-tabs ${x.views.length > 1 ? 'multi' : ''}">${tabs}</div><span class="dg-acts">`
+        sec.innerHTML = `<header class="dg-head" draggable="true" data-dview="${dockEsc(active)}"><button class="dg-fold" data-dfold="${dockEsc(active)}" title="${dockEsc(min ? __('Aç') : __('Katla (yerinde kalır)'))}" aria-expanded="${!min}"><i class="fa-solid fa-chevron-${min ? 'right' : 'down'}"></i></button><div class="dg-tabs ${x.views.length > 1 ? 'multi' : ''}">${tabs}</div><span class="dg-acts"><button class="ghost icon dg-more" data-dmore="1" title="${dockEsc(__('Diğer işlemler'))}" aria-label="${dockEsc(__('Diğer işlemler'))}"><i class="fa-solid fa-ellipsis"></i></button>`
           + `<button class="ghost icon" data-dpin="${dockEsc(active)}" title="${dockEsc(__('Sabitlendi · otomatik gizlemek için tıkla'))}"><i class="fa-solid fa-thumbtack dg-pin-on"></i></button>`
           + `<button class="ghost icon" data-dclose="${dockEsc(active)}" title="${dockEsc(__('Kapat'))}"><i class="fa-solid fa-xmark"></i></button></span></header><div class="dg-body"></div>`;
         const body = sec.querySelector('.dg-body');
@@ -202,6 +202,7 @@ function dockRender(D) {
   }
   dockRenderPeek(D);
   dockFit();
+  dockWatchHeads();
   if (keep && keep !== document.body && keep.isConnected && document.activeElement !== keep) try { keep.focus({ preventScroll: true }); } catch (_) {}
   if (window.pluginHost && pluginHost.relayout) pluginHost.relayout();
 }
@@ -215,7 +216,7 @@ function dockRenderPeek(D) {
   p.className = `dock-peek dock-${f.side}`;
   p.style.width = f.col.w + 'px';
   p.innerHTML = `<section class="dock-group dg-peek" data-side="${f.side}"><header class="dg-head" draggable="true" data-dview="${dockEsc(k)}"><div class="dg-tabs"><button class="dg-tab on" draggable="true" data-dview="${dockEsc(k)}" title="${dockEsc(inf.name)}"><i class="${dockEsc(inf.icon)}"></i><span>${dockEsc(inf.name)}</span><b class="dg-n" data-badge="${dockEsc(k)}" hidden></b></button></div>`
-    + `<span class="dg-acts"><button class="ghost icon" data-dpin="${dockEsc(k)}" title="${dockEsc(__('Otomatik gizli · sabitlemek (yerine geri koymak) için tıkla'))}"><i class="fa-solid fa-thumbtack-slash"></i></button><button class="ghost icon" data-dclose="${dockEsc(k)}" title="${dockEsc(__('Kapat'))}"><i class="fa-solid fa-xmark"></i></button></span></header><div class="dg-body"></div></section>`;
+    + `<span class="dg-acts"><button class="ghost icon dg-more" data-dmore="1" title="${dockEsc(__('Diğer işlemler'))}" aria-label="${dockEsc(__('Diğer işlemler'))}"><i class="fa-solid fa-ellipsis"></i></button><button class="ghost icon" data-dpin="${dockEsc(k)}" title="${dockEsc(__('Otomatik gizli · sabitlemek (yerine geri koymak) için tıkla'))}"><i class="fa-solid fa-thumbtack-slash"></i></button><button class="ghost icon" data-dclose="${dockEsc(k)}" title="${dockEsc(__('Kapat'))}"><i class="fa-solid fa-xmark"></i></button></span></header><div class="dg-body"></div></section>`;
   if (inf.el) { inf.el.classList.remove('dv-off'); p.querySelector('.dg-body').appendChild(inf.el); dockLendActs(p.querySelector('.dock-group'), inf.el); }
 }
 // content-sized groups: never shorter than their content (header + view)
@@ -225,6 +226,37 @@ function dockFit() {
     if (!v) return;
     sec.style.minHeight = (sec.querySelector('.dg-head').offsetHeight + v.scrollHeight) + 'px';
   });
+}
+/* a narrow group header: its buttons go into a "⋯" menu so the tab names stay readable */
+let DOCK_RO = null;
+function dockNarrow(head) {
+  if (!head.isConnected || !head.clientWidth) return; // a hidden group is measured when it shows again
+  const overflow = () => [...head.querySelectorAll('.dg-tab span')].reduce((a, s) => a + Math.max(0, s.scrollWidth - s.clientWidth), 0);
+  if (head.classList.contains('dg-narrow')) {
+    if (head.clientWidth >= +head.dataset.need) { head.classList.remove('dg-narrow'); dockNarrow(head); }
+    return;
+  }
+  const o = overflow();
+  if (o > 0 && head.querySelector('.ph-acts button, .dg-acts button:not(.dg-more)')) {
+    head.dataset.need = head.clientWidth + o + 4;
+    head.classList.add('dg-narrow');
+  }
+}
+function dockWatchHeads() {
+  if (!DOCK_RO) DOCK_RO = new ResizeObserver(list => list.forEach(x => dockNarrow(x.target)));
+  document.querySelectorAll('.dg-head').forEach(h => { if (!h.dataset.ro) { h.dataset.ro = '1'; DOCK_RO.observe(h); } requestAnimationFrame(() => dockNarrow(h)); });
+}
+// the hidden buttons of a narrow header, as menu items (shown in the shared #ideMenu)
+const dockMoreBtns = head => [...head.querySelectorAll('.ph-acts button, .dg-acts button:not(.dg-more)')].filter(b => !b.hidden && !b.disabled);
+function dockMoreHtml(ctx, it) {
+  return dockMoreBtns(ctx.head).map((b, i) => {
+    const ic = b.querySelector('i'), label = b.getAttribute('title') || b.getAttribute('aria-label') || b.textContent.trim();
+    return it('dm:' + i, ic ? ic.className.replace('dg-pin-on', '') : 'fa-solid fa-circle', dockEsc(label.split('\n')[0]));
+  }).join('');
+}
+function dockMoreAction(act, ctx) {
+  const b = dockMoreBtns(ctx.head)[+act.slice(3)];
+  if (b) b.click();
 }
 function dockLendActs(sec, el) {
   const acts = el && el.querySelector(':scope > .panel-h > .ph-acts');
@@ -500,6 +532,8 @@ function dockMenuAction(act, ctx) {
 /* ---------- events ---------- */
 function bindDock() {
   document.addEventListener('click', e => {
+    const more = e.target.closest('[data-dmore]');
+    if (more) { e.stopImmediatePropagation(); const r = more.getBoundingClientRect(); openIdeMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 2 }, { kind: 'dockmore', head: more.closest('.dg-head') }); return; }
     const b = e.target.closest('[data-dact],[data-dpin],[data-dclose],[data-dfold],.dg-tab') || (e.target.closest('.dg-head') && !e.target.closest('button,.ph-acts') ? e.target.closest('.dg-head') : null);
     if (!b) return;
     e.stopImmediatePropagation();

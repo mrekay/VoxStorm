@@ -22,12 +22,14 @@
     if (IDE.project !== p.id) switchIdeProject(p.id);
   }
 
-  async function showFile({ path: fp, line, openTab = true, by = 'Claude' }) {
+  async function showFile({ path: fp, line, openTab = true, preview = false, by = 'Claude' }) {
     const r = await needProjectFile(fp); if (r.error) return r;
     showExplorer();
-    if (openTab) openTermFile(fp, line || 0, 0, by);
-    else { toProject(r.p); revealInTree(fp, by); }
-    return { ok: true, project: r.p.name };
+    // preview: an HTML page in the IDE's preview, a markdown file formatted (no line jump then)
+    const view = preview && (isHtml(fp) ? IDE.htmlView : isMarkdown(fp) ? IDE.mdView : null);
+    if (view) view.add(fp); else if (preview === false) { IDE.htmlView.delete(fp); }
+    if (!openTab || !openTermFile(fp, view ? 0 : line || 0, 0, by)) { toProject(r.p); revealInTree(fp, by); }
+    return { ok: true, project: r.p.name, opened: openTab && ideCanOpen(fp), preview: !!view };
   }
 
   // a few places of a file marked with the agent's notes (cleared by the next call, or with ×)
@@ -244,6 +246,18 @@
     return { ok: true, deleted: hit.map(x => ({ id: x.id, name: x.name })) };
   }
 
-  window.agentApi = { getTheme, saveTheme, deleteTheme, showFile, highlight, editorState, showDiff, askUser, listTerminals, readTerminal, runInTerminal, sendToSession, showQuery, pluginTools, callPluginTool };
+  /* ---------------- runtimes (runtimes.js): a PHP / Python page or script in a visible terminal ---------------- */
+  async function serveScript({ path: fp, open, args, stop, by = 'Claude' }) {
+    if (!window.Runtimes) return fail(__('Çalışma ortamları bu pencerede yok.'));
+    const st = await api.invoke('fs:stat', fp).catch(() => null);
+    if (!st || !st.exists) return fail(__('Dosya bulunamadı: {path}', { path: fp }));
+    if (!termFileProject(st.dir ? fp.replace(/[\\/]+$/, '') + SEP + 'x' : fp)) return fail(__('Dosya VoxStorm’daki projelerin hiçbirinde değil.'));
+    const r = await Runtimes.serve(fp, { dir: !!st.dir, open, args, stop, by });
+    if (r.error) return r;
+    const { tab, ...rest } = r; // the tab object holds the terminal itself: only its description goes back
+    return Object.assign(rest, tab ? { terminal: termInfo(tab) } : {});
+  }
+
+  window.agentApi = { getTheme, saveTheme, deleteTheme, showFile, highlight, editorState, showDiff, askUser, listTerminals, readTerminal, runInTerminal, sendToSession, showQuery, pluginTools, callPluginTool, serveScript };
   window.agentShowFile = (fp, line, openTab, by) => showFile({ path: fp, line, openTab, by });
 })();

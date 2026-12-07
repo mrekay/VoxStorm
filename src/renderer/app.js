@@ -303,7 +303,7 @@ function termFileProject(fp) {
 // a project file opens in the IDE (at a line, counted from 1); false when it is outside every project
 function openTermFile(fp, line, col, by) {
   const p = termFileProject(fp);
-  if (!p) return false;
+  if (!p || !ideCanOpen(fp)) return false;
   if (S.mode !== 'ide') setMode('ide');
   if (IDE.project !== p.id) switchIdeProject(p.id);
   openFile(fp, line ? { line, col: col ? col - 1 : 0 } : undefined).then(() => revealInTree(fp, by));
@@ -956,7 +956,7 @@ async function continueHere(sid, cwd) {
   cwd = cwd || (w && w.cwd);
   S.live = S.live.filter(x => x.sessionId !== sid);
   let p = (w && proj(w.projectId)) || projOfCwd(cwd);
-  if (!p && cwd) { const np = await api.invoke('project:addPath', cwd); if (np) { await projectAdded(np); p = proj(np.id); } }
+  if (!p && cwd) { const np = await api.invoke('project:addPath', cwd); if (np) { await projectAdded(np, false); p = proj(np.id); } }
   if (!p) { toast(__('Proje bulunamadı'), cwd || ''); return; }
   if (w) closeTab(w.id);
   await openTerminal({ kind: 'claude', projectId: p.id, resume: sid, title });
@@ -1192,7 +1192,7 @@ function renderAll() {
 
 /* ---------------- IDE mode ---------------- */
 const IDE = {
-  project: null, files: {}, dirCache: {}, expanded: {}, cm: null, state: {}, ui: { ex: true, panel: true, size: 13, wrap: false }, mdView: new Set(),
+  project: null, files: {}, dirCache: {}, expanded: {}, cm: null, state: {}, ui: { ex: true, panel: true, size: 13, wrap: false }, mdView: new Set(), htmlView: new Set(),
   view: 'files', git: { repo: false, files: {}, dirs: new Set(), branch: '' }, index: {}, watched: null, reveal: null, menu: null,
   search: { q: '', case: false, word: false, regex: false, res: null, busy: false, closed: new Set(), token: 0 },
 };
@@ -1213,6 +1213,12 @@ const extOf = p => { const b = p.split(/[\\/]/).pop().toLowerCase(); return b ==
 const baseName = p => p.split(/[\\/]/).pop();
 const langName = fp => ({ dart: 'Dart', gd: 'GDScript', svg: 'SVG', vue: 'Vue' })[extOf(fp)] || LANG_NAMES[MODES[extOf(fp)]] || __('Düz metin');
 const isImage = fp => /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i.test(fp);
+const isHtml = fp => /\.(html?|xhtml)$/i.test(fp);
+/* files that are never text: the IDE shows a card for them (size, open in folder / default app) instead of
+   reading them, and a Ctrl+click in the terminal shows them in their folder (an APK in build/…) */
+const NOT_TEXT = /\.(apk|aab|xapk|ipa|exe|dll|so|dylib|lib|a|o|obj|pdb|ilk|exp|class|jar|war|aar|dex|odex|bin|img|iso|dmg|msi|msix|appx|deb|rpm|appimage|zip|rar|7z|tar|gz|tgz|bz2|xz|zst|lz|cab|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|mp3|mp4|m4a|m4v|mov|avi|mkv|wav|flac|ogg|oga|webm|wmv|aac|ttf|otf|woff2?|eot|psd|ai|sketch|fig|xd|blend|fbx|glb|gltf|obj3d|unitypackage|db|sqlite3?|mdb|accdb|keystore|jks|pfx|p12|der|node|wasm|pyc|pyo|pak|dat|tiff?|heic|raw|cr2|nef)$/i;
+const ideCanOpen = fp => isImage(fp) || !NOT_TEXT.test(fp);
+const RUNS_AS_PROGRAM = /\.(exe|com|scr|msi|msix|appx|bat|cmd|ps1|vbs|js|jar|apk|aab|xapk|sh|py|appimage|deb|rpm)$/i;
 const dirOf = fp => fp.slice(0, Math.max(fp.lastIndexOf('\\'), fp.lastIndexOf('/')));
 const joinP = (dir, name) => dir.replace(/[\\/]+$/, '') + SEP + name;
 const projRoot = () => { const p = proj(IDE.project); return p ? p.path.replace(/[\\/]+$/, '') : ''; };
@@ -1298,6 +1304,50 @@ function renderImage(fp) {
   img.onload = () => { const d = el.querySelector('.iv-dim'); if (d) d.textContent = __('{w} × {h} piksel', { w: img.naturalWidth, h: img.naturalHeight }); };
   img.onerror = () => { const s = el.querySelector('.iv-stage'); if (s) s.innerHTML = `<div class="iv-err"><i class="fa-regular fa-image"></i>${__('Bu görsel gösterilemedi.')}</div>`; };
 }
+/* ---------- a file that is not text (APK, ZIP, PDF…): what it is and where, nothing is read ---------- */
+function renderCard(fp) {
+  const f = IDE.files[fp], el = $('#imgView');
+  if (!f) return;
+  const key = 'card:' + fp, v = String(f.mtime || 0);
+  if (el.dataset.file === key && el.dataset.v === v) return;
+  el.dataset.file = key; el.dataset.v = v;
+  const ext = extOf(fp).toUpperCase(), when = f.mtime ? new Date(f.mtime).toLocaleString(I18N.locale()) : '';
+  el.innerHTML = `<div class="iv-stage"><div class="fcard">${fileIcon(fp)}<b>${esc(baseName(fp))}</b>`
+    + `<span class="fc-meta">${[ext, fmtSize(f.size || 0), when].filter(Boolean).map(esc).join(' · ')}</span>`
+    + `<p>${__('Bu dosya metin değil; IDE’de düzenlenemez.')}</p><div class="fc-acts">`
+    + `<button class="btn primary" data-fcard="reveal"><i class="fa-regular fa-folder-open"></i> ${__('Dosya Gezgini’nde göster')}</button>`
+    + (RUNS_AS_PROGRAM.test(fp) ? '' : `<button class="btn" data-fcard="open"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${__('Varsayılan uygulamayla aç')}</button>`)
+    + `</div></div></div>`;
+  el.querySelectorAll('[data-fcard]').forEach(b => b.addEventListener('click', () => {
+    api.invoke(b.dataset.fcard === 'open' ? 'fs:openDefault' : 'fs:reveal', fp)
+      .then(r => { if (r && r.error) toast(__('Açılamadı'), r.error); }).catch(e => toast(__('Açılamadı'), cleanErr(e)));
+  }));
+}
+/* ---------- HTML preview: the page from voxpreview:// (preview.js), reloaded when the project's web files change ---------- */
+function previewUrl(fp) {
+  const p = termFileProject(fp); if (!p) return '';
+  const root = p.path.replace(/[\\/]+$/, '');
+  return `voxpreview://${p.id}/` + fp.slice(root.length + 1).split(/[\\/]/).map(encodeURIComponent).join('/');
+}
+function renderHtml(fp, reload) {
+  const el = $('#htmlView');
+  if (!reload && el.dataset.file === fp && el.querySelector('iframe')) return;
+  el.dataset.file = fp;
+  const url = (window.Runtimes && Runtimes.urlFor(fp)) || previewUrl(fp); // a .php page: its URL on PHP's server (runtimes.js)
+  if (!url) { el.innerHTML = `<div class="iv-err"><i class="fa-regular fa-file-code"></i>${__('Bu dosya bir projede değil; önizlenemez.')}</div>`; return; }
+  // its own origin and a sandbox without popups or top navigation: the page cannot touch VoxStorm
+  el.innerHTML = `<iframe sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" title="${esc(__('HTML önizleme'))}" src="${esc(url + '?v=' + Date.now())}"></iframe>`;
+}
+let htmlReloadTimer = null;
+function reloadHtmlPreview() {
+  clearTimeout(htmlReloadTimer);
+  htmlReloadTimer = setTimeout(() => { const fp = ist().file; if (fp && IDE.htmlView.has(fp) && !$('#htmlView').hidden) renderHtml(fp, true); }, 250);
+}
+function openInBrowser(fp) {
+  const served = window.Runtimes && Runtimes.urlFor(fp);
+  if (served) { api.invoke('shell:openLink', served); return; }
+  api.invoke('fs:openBrowser', fp).then(r => { if (r && r.error) toast(__('Açılamadı'), r.error); }).catch(e => toast(__('Açılamadı'), cleanErr(e)));
+}
 
 const ist = () => IDE.state[IDE.project] || (IDE.state[IDE.project] = { tabs: [], file: null });
 let ideSaveTimer = null;
@@ -1320,8 +1370,15 @@ function setupEditor() {
   IDE.cm.on('changes', () => renderEdChrome());
   IDE.cm.on('cursorActivity', () => renderEdStatus());
 }
+async function loadCard(fp, st) {
+  if (!st) { try { st = await api.invoke('fs:stat', fp); } catch (e) { st = { exists: false }; } }
+  if (!st.exists) { toast(__('Dosya açılamadı'), __('{name}: bulunamadı', { name: baseName(fp) })); return false; }
+  IDE.files[fp] = { card: true, size: st.size, mtime: st.mtime };
+  return true;
+}
 async function ensureLoaded(fp) {
   if (IDE.files[fp]) return true;
+  if (!ideCanOpen(fp)) return loadCard(fp);
   if (isImage(fp)) {
     let st; try { st = await api.invoke('fs:stat', fp); } catch (e) { st = { exists: false }; }
     if (!st.exists) { toast(__('Dosya açılamadı'), __('{name}: bulunamadı', { name: baseName(fp) })); return false; }
@@ -1330,6 +1387,7 @@ async function ensureLoaded(fp) {
   }
   let r;
   try { r = await api.invoke('fs:read', fp); } catch (e) { r = { error: cleanErr(e) }; }
+  if (r.error && r.binary) return loadCard(fp, { exists: true, size: r.size, mtime: r.mtime });
   if (r.error) { toast(__('Dosya açılamadı'), `${baseName(fp)}: ${r.error}`); return false; }
   const { text, bom } = splitBom(r.text);
   const eol = /\r\n/.test(text) ? '\r\n' : '\n';
@@ -1356,7 +1414,7 @@ async function openFile(fp, at) {
 function gotoPos({ line, col = 0, len = 0 }) {
   const fp = ist().file, f = fp && IDE.files[fp];
   if (!f || !f.doc) return;
-  if (IDE.mdView.has(fp)) { IDE.mdView.delete(fp); showFile(); }
+  if (IDE.mdView.has(fp) || IDE.htmlView.has(fp)) { IDE.mdView.delete(fp); IDE.htmlView.delete(fp); showFile(); }
   const cm = IDE.cm;
   const ln = Math.max(0, Math.min(cm.lineCount() - 1, (line | 0) - 1));
   const from = CodeMirror.Pos(ln, col), to = CodeMirror.Pos(ln, col + len);
@@ -1370,9 +1428,11 @@ function showFile() {
   const w = IDE.cm.getWrapperElement();
   const md = !!fp && isMarkdown(fp);
   w.classList.toggle('is-md', md);
-  $('#imgView').hidden = !(f && f.image);
+  $('#imgView').hidden = !(f && (f.image || f.card));
+  const hv = !!f && !!f.doc && (isHtml(fp) || !!(window.Runtimes && Runtimes.urlFor(fp))) && IDE.htmlView.has(fp);
+  $('#htmlView').hidden = !hv;
   if (!f) { w.hidden = true; $('#codeEmpty').hidden = false; $('#mdView').hidden = true; }
-  else if (f.image) { w.hidden = true; $('#codeEmpty').hidden = true; $('#mdView').hidden = true; renderImage(fp); }
+  else if (f.image || f.card) { w.hidden = true; $('#codeEmpty').hidden = true; $('#mdView').hidden = true; if (f.image) renderImage(fp); else renderCard(fp); }
   else {
     $('#codeEmpty').hidden = true; w.hidden = false;
     if (IDE.cm.getDoc() !== f.doc) IDE.cm.swapDoc(f.doc);
@@ -1382,6 +1442,7 @@ function showFile() {
     const view = md && IDE.mdView.has(fp);
     $('#mdView').hidden = !view;
     if (view) renderMarkdown(fp);
+    if (hv) renderHtml(fp);
   }
   renderEdChrome();
   renderTree();
@@ -1426,7 +1487,7 @@ async function reloadFromDisk(fp, force) {
   let st; try { st = await api.invoke('fs:stat', fp); } catch (_) { return; }
   if (!st.exists) { if (!f.missing) { f.missing = true; renderEdChrome(); } return; }
   f.missing = false;
-  if (f.image) { f.mtime = st.mtime; f.size = st.size; if (fp === ist().file && S.mode === 'ide') renderImage(fp); return; }
+  if (f.image || f.card) { f.mtime = st.mtime; f.size = st.size; if (fp === ist().file && S.mode === 'ide') (f.image ? renderImage : renderCard)(fp); return; }
   let r; try { r = await api.invoke('fs:read', fp); } catch (_) { return; }
   if (r.error || !IDE.files[fp]) return;
   const { text, bom } = splitBom(r.text);
@@ -1480,6 +1541,8 @@ async function applyFsChanges() {
   await Promise.all(Object.keys(IDE.files).filter(fp => many || changed.has(normPath(fp))).map(fp => reloadFromDisk(fp)));
   if (git) refreshGit();
   if (S.mode === 'ide' && structural) renderTree();
+  // the page shown in the HTML preview may use any of these: reload it
+  if (many || paths.some(p => /\.(html?|xhtml|css|m?js|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf)$/i.test(p))) reloadHtmlPreview();
 }
 let gitTimer = null;
 function refreshGit() {
@@ -1525,8 +1588,13 @@ function renderEdChrome() {
   const parts = relp.split(/[\\/]/);
   $('#crumb').innerHTML = `<span class="cr-path"><span class="cr-p">${esc(p ? p.name : '')}</span>${parts.map((x, i) => `<i class="fa-solid fa-chevron-right cr-sep" aria-hidden="true"></i><span class="${i === parts.length - 1 ? 'cr-f' : 'cr-p'}">${esc(x)}</span>`).join('')}</span>`
     + (mod ? `<span class="crumb-mod" title="${esc(__('Claude bu dosyayı düzenledi'))}"><i class="fa-solid fa-robot"></i> ${__('Claude değiştirdi · {time}', { time: rel(mod) })}</span>` : '')
+    + (window.GitBlame ? GitBlame.crumbHtml(key, cur) : '') // git blame / file history buttons (gitblame.js)
     + (isMarkdown(key) ? `<span class="seg md-seg"><button class="${IDE.mdView.has(key) ? '' : 'on'}" data-mdmode="src" title="${esc(__('Markdown kaynağını düzenle'))}"><i class="fa-solid fa-code"></i> ${__('Yazı')}</button><button class="${IDE.mdView.has(key) ? 'on' : ''}" data-mdmode="view" title="${esc(__('Biçimlendirilmiş görünüm'))}"><i class="fa-solid fa-eye"></i> ${__('Görünüm')}</button></span>` : '')
-    + (cur && cur.image ? '' : `<span class="save-wrap"><span class="sv-st ${dirty ? 'is-dirty' : ''}">${dirty ? __('Kaydedilmedi') : __('Kaydedildi')}</span><button class="btn ${dirty ? 'primary' : ''}" id="saveBtn" ${dirty ? '' : 'disabled'}>${__('Kaydet')} <kbd>Ctrl+S</kbd></button></span>`);
+    + (isHtml(key) && cur && cur.doc ? `<span class="seg md-seg"><button class="${IDE.htmlView.has(key) ? '' : 'on'}" data-htmode="src" title="${esc(__('HTML kaynağını düzenle'))}"><i class="fa-solid fa-code"></i> ${__('Kod')}</button><button class="${IDE.htmlView.has(key) ? 'on' : ''}" data-htmode="view" title="${esc(__('Sayfayı IDE’de önizle (dosyalar değişince yenilenir)'))}"><i class="fa-solid fa-eye"></i> ${__('Önizleme')}</button></span>`
+      + (IDE.htmlView.has(key) ? `<button class="btn ht-btn" data-htmode="reload" title="${esc(__('Önizlemeyi yenile'))}" aria-label="${esc(__('Önizlemeyi yenile'))}"><i class="fa-solid fa-rotate-right"></i></button>` : '')
+      + `<button class="btn ht-btn" data-htbrowser="1" title="${esc(__('Tarayıcıda aç'))}" aria-label="${esc(__('Tarayıcıda aç'))}"><i class="fa-solid fa-arrow-up-right-from-square"></i></button>` : '')
+    + (window.Runtimes ? Runtimes.crumbHtml(key, cur) : '') // .php: run / preview on PHP's server, .py: run (runtimes.js)
+    + (cur && (cur.image || cur.card) ? '' : `<span class="save-wrap"><span class="sv-st ${dirty ? 'is-dirty' : ''}">${dirty ? __('Kaydedilmedi') : __('Kaydedildi')}</span><button class="btn ${dirty ? 'primary' : ''}" id="saveBtn" ${dirty ? '' : 'disabled'}>${__('Kaydet')} <kbd>Ctrl+S</kbd></button></span>`);
 }
 /* a bar above the editor when the file changed on disk under unsaved edits, or disappeared */
 function renderDiskBar() {
@@ -1550,6 +1618,7 @@ function renderEdStatus() {
   const left = (IDE.git.repo && IDE.git.branch ? `<span class="es-i" title="${esc(__('Git dalı'))}"><i class="fa-solid fa-code-branch"></i>${esc(IDE.git.branch)}</span>` : '')
     + (g ? `<span class="es-i es-g g-${g}" title="${esc(__('Git durumu'))}">${GIT_TITLE[g]}</span>` : '');
   if (f.image) { el.innerHTML = left + `<span class="es-sp"></span><span class="es-i">${__('Görsel önizleme')}</span>`; return; }
+  if (f.card) { el.innerHTML = left + `<span class="es-sp"></span><span class="es-i">${__('İkili (binary) dosya.')}</span>`; return; }
   const cm = IDE.cm, c = cm.getCursor();
   const selLen = cm.getSelections().reduce((a, s) => a + s.length, 0);
   el.innerHTML = left + '<span class="es-sp"></span>'
@@ -1566,6 +1635,8 @@ async function loadDir(dir) {
   return IDE.dirCache[dir];
 }
 let treeToken = 0;
+// a folder row is open; the project folder (the tree's first row) is open unless it was closed
+const dirOpen = p => (p in IDE.expanded ? !!IDE.expanded[p] : normPath(p) === normPath(projRoot()));
 async function renderTree() {
   const p = proj(IDE.project);
   if (!p) { $('#tree').innerHTML = `<div class="ex-empty"><i class="fa-regular fa-folder-open"></i><b>${__('Proje yok')}</b><span>${__('Claude modunda “Proje ekle” ile bir klasör ekle.')}</span></div>`; return; }
@@ -1584,17 +1655,22 @@ async function renderTree() {
   const walk = (dir, d) => (IDE.dirCache[dir] || []).map(e => {
     if (e.dir) {
       const open = IDE.expanded[e.path], gd = IDE.git.dirs.has(normPath(e.path));
-      return `<button draggable="true" class="fx dir ${open ? '' : 'closed'} ${gd ? 'g-dir' : ''}" style="--d:${d}" data-dir="${esc(e.path)}" aria-expanded="${!!open}" title="${esc(e.name)}${gd ? ' · ' + esc(__('içinde değişiklik var')) : ''}"><i class="car fa-solid fa-chevron-down" aria-hidden="true"></i>${open ? FOLDER_OPEN : FOLDER}<span class="fn">${esc(e.name)}</span>${gd ? '<span class="gdot" aria-hidden="true"></span>' : ''}</button>` + (open ? walk(e.path, d + 1) : '');
+      return `<button draggable="true" class="fx dir ${open ? '' : 'closed'} ${gd ? 'g-dir' : ''}" style="--d:${d}" data-dir="${esc(e.path)}" aria-expanded="${!!open}" title="${esc(e.name)}${gd ? ' · ' + esc(__('içinde değişiklik var')) : ''}"><i class="car fa-solid fa-chevron-down" aria-hidden="true"></i>${open ? FOLDER_OPEN : FOLDER}<span class="fn">${esc(e.name)}</span>${S.projects.some(x => normPath(x.path) === normPath(e.path)) ? `<span class="fx-pj" title="${esc(__('Bu klasör ayrıca bir proje olarak ekli'))}">${__('proje')}</span>` : ''}${gd ? '<span class="gdot" aria-hidden="true"></span>' : ''}</button>` + (open ? walk(e.path, d + 1) : '');
     }
     const g = gitOf(e.path), m = S.modified[normPath(e.path)];
     const mk = IDE.mark && IDE.mark.fp === normPath(e.path) && Date.now() < IDE.mark.until;
     return `<button draggable="true" class="fx file ${mk ? 'agent-mark' : ''} ${e.path === cur ? 'on' : ''} ${/^(~\$|\.)/.test(e.name) ? 'dim' : ''} ${g ? 'g-' + g : ''}" style="--d:${d}" data-file="${esc(e.path)}" title="${esc(e.name)}${g ? ' · ' + esc(GIT_TITLE[g]) : ''}${m ? ' · ' + esc(__('Claude değiştirdi')) : ''}">${fileIcon(e.name)}<span class="fn">${esc(e.name)}</span>${mk ? `<span class="amark"><i class="fa-solid fa-robot"></i>${esc(IDE.mark.by)}</span>` : ''}${m ? `<span class="mod" aria-label="${esc(__('Claude değiştirdi'))}"><i class="fa-solid fa-robot"></i></span>` : ''}${g ? `<span class="gb">${g}</span>` : ''}</button>`;
   }).join('');
-  const html = walk(p.path, 0);
+  // the project folder itself is the first row (like PhpStorm): its menu has the whole project's
+  // deployment, new file / folder at the root, and the folders sit under it
+  const rootOpen = dirOpen(p.path), gRoot = IDE.git.repo && Object.keys(IDE.git.files).length > 0;
+  const subOf = S.projects.filter(x => x.id !== p.id && under(x.path, p.path)).length;
+  const html = `<button class="fx dir fx-root ${rootOpen ? '' : 'closed'} ${gRoot ? 'g-dir' : ''}" style="--d:0" data-dir="${esc(p.path)}" data-rootdir="${esc(p.id)}" aria-expanded="${rootOpen}" title="${esc(p.path)}"><i class="car fa-solid fa-chevron-down" aria-hidden="true"></i>${rootOpen ? FOLDER_OPEN : FOLDER}<span class="fn">${esc(p.name)}</span><span class="fx-rp">${esc(p.path)}</span>${subOf ? `<span class="fx-sub" title="${esc(__('İçinde {n} alt proje var', { n: subOf }))}">${subOf}</span>` : ''}</button>`
+    + (rootOpen ? walk(p.path, 1) : '');
   const tree = $('#tree');
   const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('#tree .fx');
   const keep = focused ? (focused.dataset.file || focused.dataset.dir) : null, top = tree.scrollTop;
-  tree.innerHTML = html || `<div class="ex-empty"><i class="fa-regular fa-folder"></i><b>${__('Klasör boş')}</b><span>${__('Sağ tıkla ya da yukarıdaki düğmelerle dosya ekle.')}</span></div>`;
+  tree.innerHTML = html + (rootOpen && !(IDE.dirCache[p.path] || []).length ? `<div class="ex-empty"><i class="fa-regular fa-folder"></i><b>${__('Klasör boş')}</b><span>${__('Sağ tıkla ya da yukarıdaki düğmelerle dosya ekle.')}</span></div>` : '');
   tree.scrollTop = top;
   const find = fp => $$('#tree .fx').find(b => (b.dataset.file || b.dataset.dir) === fp);
   if (keep) { const b = find(keep); if (b) b.focus({ preventScroll: true }); }
@@ -1615,6 +1691,7 @@ function revealInTree(fp, by) {
   }
   let d = dirOf(fp);
   while (d.length > r.length) { IDE.expanded[d] = true; d = dirOf(d); }
+  delete IDE.expanded[r]; // the project row too
   if (IDE.view !== 'files') setExView('files');
   IDE.reveal = fp;
   renderTree();
@@ -1622,9 +1699,17 @@ function revealInTree(fp, by) {
 function renderIde() {
   if (!IDE.project || !proj(IDE.project)) IDE.project = S.projects[0] ? S.projects[0].id : null;
   // project picker (dropdown); rebuilt only when its contents change so an open list isn't closed
-  const opts = S.projects.map(p => {
+  // a project inside another one is listed under it, indented like a subfolder
+  const parentOf = p => S.projects.filter(x => x.id !== p.id && under(p.path, x.path) && normPath(x.path) !== normPath(p.path)).sort((a, b) => b.path.length - a.path.length)[0] || null;
+  const kids = new Map(), tops = [];
+  S.projects.forEach(p => { const par = parentOf(p); if (par) { if (!kids.has(par.id)) kids.set(par.id, []); kids.get(par.id).push(p); } else tops.push(p); });
+  const ordered = [];
+  const add = (p, depth) => { ordered.push([p, depth]); (kids.get(p.id) || []).forEach(k => add(k, depth + 1)); };
+  tops.forEach(p => add(p, 0));
+  const opts = ordered.map(([p, depth]) => {
     const n = S.tabs.filter(t => t.projectId === p.id && (t.status === 'running' || t.status === 'waiting')).length;
-    return `<option value="${p.id}">${esc(p.name)}${n ? ' · ' + __('{n} aktif', { n }) : ''}</option>`;
+    const name = depth ? '\u00a0\u00a0\u00a0'.repeat(depth) + '└ ' + relSub(p, parentOf(p)) : p.name;
+    return `<option value="${p.id}">${esc(name)}${n ? ' · ' + __('{n} aktif', { n }) : ''}</option>`;
   }).join('') || `<option value="">${__('Proje yok')}</option>`;
   const sel = $('#ideProjSel');
   if (sel.dataset.sig !== opts) { sel.innerHTML = opts; sel.dataset.sig = opts; }
@@ -1633,6 +1718,11 @@ function renderIde() {
   $('#ideProjPath').textContent = cur ? cur.path : '';
   $('#ideProjPath').title = cur ? cur.path : '';
   renderEdChrome();
+}
+// a sub-project's name in the picker: its folder under the parent (api/v2), or its own name
+function relSub(p, par) {
+  const rel = par ? p.path.slice(par.path.replace(/[\\/]+$/, '').length + 1).replace(/[\\/]+$/, '') : '';
+  return rel && rel !== p.name && baseName(rel) === p.name ? rel.replace(/\\/g, '/') : p.name;
 }
 function switchIdeProject(pid) {
   if (pid === IDE.project) return;
@@ -1912,6 +2002,7 @@ function remapPaths(from, to) {
   IDE.files = files;
   for (const st of Object.values(IDE.state)) { st.tabs = st.tabs.map(swap); if (st.file) st.file = swap(st.file); }
   IDE.mdView = new Set([...IDE.mdView].map(swap));
+  IDE.htmlView = new Set([...IDE.htmlView].map(swap));
   const exp = {}; for (const [k, v] of Object.entries(IDE.expanded)) exp[swap(k)] = v; IDE.expanded = exp;
   const fromN = normPath(from), toN = normPath(to);
   for (const k of Object.keys(S.modified)) if (k === fromN || k.startsWith(fromN + SEP)) { S.modified[toN + k.slice(fromN.length)] = S.modified[k]; delete S.modified[k]; }
@@ -1946,7 +2037,7 @@ async function deleteEntry(fp, isDir) {
     st.tabs = st.tabs.filter(k => !under(k, fp));
     if (st.file && under(st.file, fp)) st.file = st.tabs[Math.min(Math.max(idx, 0), st.tabs.length - 1)] || null;
   }
-  open.forEach(k => { delete IDE.files[k]; IDE.mdView.delete(k); });
+  open.forEach(k => { delete IDE.files[k]; IDE.mdView.delete(k); IDE.htmlView.delete(k); });
   IDE.dirCache = {}; delete IDE.index[IDE.project];
   saveIdeState(); showFile();
   toast(__('Geri Dönüşüm Kutusu’na taşındı'), baseName(fp));
@@ -1964,6 +2055,7 @@ function openIdeMenu(e, ctx) {
   const sep = '<div class="sep"></div>';
   let html = '';
   if (ctx.kind === 'dock') html = dockMenuHtml(ctx, it, sep);
+  else if (ctx.kind === 'dockmore') html = dockMoreHtml(ctx, it, sep);
   else if (ctx.kind === 'tab') {
     const s = ist(), i = s.tabs.indexOf(ctx.path);
     html = it('close', 'fa-solid fa-xmark', __('Kapat'), 'Ctrl+W')
@@ -1984,9 +2076,12 @@ function openIdeMenu(e, ctx) {
       + (root ? '' : sep + it('ask', 'fa-solid fa-comment-dots', askLabel(), '', 'accent'));
   }
   // deployment: upload / download / compare / sync with the project's server (ftp.js)
-  if (ctx.kind !== 'dock' && window.ideFtp) html += ideFtp.menuHtml(it, sep, ctx);
+  const fileMenu = ctx.kind === 'tab' || ctx.kind === 'tree';
+  if (fileMenu && window.ideFtp) html += ideFtp.menuHtml(it, sep, ctx);
+  if (fileMenu && window.Runtimes) html += Runtimes.menuHtml(it, sep, ctx); // run a .php / .py file (runtimes.js)
+  if (fileMenu && window.GitBlame) html += GitBlame.menuHtml(it, sep, ctx); // git blame / file history (gitblame.js)
   // items plugins added to the file menu (tree and editor tabs)
-  if (ctx.kind !== 'dock' && window.pluginHost) {
+  if (fileMenu && window.pluginHost) {
     const fp = ctx.path || projRoot();
     if (fp) html += pluginHost.menuHtml('file', { kind: ctx.kind === 'tab' || !ctx.dir ? 'file' : 'dir', path: fp, projectId: IDE.project || null, from: ctx.kind === 'tab' ? 'tab' : 'tree' });
   }
@@ -2003,9 +2098,12 @@ function ideMenuAction(act) {
   const ctx = IDE.menu; closeIdeMenu();
   if (!ctx) return;
   if (ctx.kind === 'dock') return dockMenuAction(act, ctx);
+  if (ctx.kind === 'dockmore') return dockMoreAction(act, ctx);
   const r = projRoot(), fp = ctx.path || r, isDir = ctx.kind === 'tree' && (!ctx.path || ctx.dir);
   const s = ist();
   if (act.startsWith('ftp') && window.ideFtp) { ideFtp.menuAction(act, fp, isDir); return; }
+  if (act.startsWith('rt') && window.Runtimes) { Runtimes.menuAction(act, fp); return; }
+  if (act.startsWith('gb') && window.GitBlame) { GitBlame.menuAction(act, fp); return; }
   if (act === 'close') closeFile(fp);
   else if (act === 'closeothers') closeFiles(s.tabs.filter(k => k !== fp));
   else if (act === 'closeright') closeFiles(s.tabs.slice(s.tabs.indexOf(fp) + 1));
@@ -2066,10 +2164,10 @@ function bindIde() {
     else if (e.key === 'Delete') { e.preventDefault(); deleteEntry(p, isDir); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-    else if (e.key === 'ArrowRight' && isDir) { e.preventDefault(); if (!IDE.expanded[p]) { IDE.expanded[p] = true; renderTree(); } else move(1); }
+    else if (e.key === 'ArrowRight' && isDir) { e.preventDefault(); if (!dirOpen(p)) { IDE.expanded[p] = true; renderTree(); } else move(1); }
     else if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      if (isDir && IDE.expanded[p]) { IDE.expanded[p] = false; renderTree(); }
+      if (isDir && dirOpen(p)) { IDE.expanded[p] = false; renderTree(); }
       else { const parent = $$('#tree .fx.dir').find(x => x.dataset.dir === dirOf(p)); if (parent) parent.focus(); }
     }
   });
@@ -2419,14 +2517,17 @@ async function addProjectPath(path, close) {
   await projectAdded(p);
   return p;
 }
-async function projectAdded(p) {
+// a project added by hand gets a Claude session in it right away (`start` false: the caller opens one itself)
+async function projectAdded(p, start = true) {
   if (!p) return;
-  if (!S.projects.some(x => x.id === p.id)) S.projects.push(p);
+  const fresh = !S.projects.some(x => x.id === p.id);
+  if (fresh) S.projects.push(p);
   CFG.projects = S.projects;
   await refreshHistory(p.id);
   if (S.mode === 'ide') switchIdeProject(p.id);
   renderAll();
   toast(__('Proje eklendi'), p.path);
+  if (start && (fresh || !S.tabs.some(t => t.projectId === p.id))) await openTerminal({ kind: 'claude', projectId: p.id });
 }
 
 /* ---------------- monthly usage report ---------------- */
@@ -2661,7 +2762,7 @@ function renderSettings() {
   if ($('#settings').hidden) return;
   if (setTab === 'claude' || setTab === 'codex' || setTab === 'hitap') { setFocus = setTab === 'hitap' ? 'ortak' : setTab; setTab = 'ai'; }
   const st = CFG.settings;
-  $('#setNav').innerHTML = [['ai', __('Yapay zekâ')], ['dil', __('Dil · Language')], ['tema', __('Tema')], ['bildirim', __('Bildirimler')], ['pencere', __('Pencere')], ['eklenti', __('Eklentiler')], ['kisayol', __('Kısayollar')], ['hakkinda', __('Hakkında')]].map(([k, l]) => `<button class="set-tab ${k === setTab ? 'on' : ''}" data-settab="${k}">${l}</button>`).join('');
+  $('#setNav').innerHTML = [['ai', __('Yapay zekâ')], ['dil', __('Dil · Language')], ['tema', __('Tema')], ['bildirim', __('Bildirimler')], ['pencere', __('Pencere')], ['eklenti', __('Eklentiler')], ['ortam', __('Çalışma ortamları')], ['kisayol', __('Kısayollar')], ['hakkinda', __('Hakkında')]].map(([k, l]) => `<button class="set-tab ${k === setTab ? 'on' : ''}" data-settab="${k}">${l}</button>`).join('');
   let h = '';
   if (setTab === 'ai') { let h1 = '', h2 = '', h3 = ''; {
     h1 = agentPickHtml() + `<h4>${__('Sana nasıl hitap edilsin?')}</h4>
@@ -2742,7 +2843,7 @@ function renderSettings() {
       + `<div class="set-row"><span>${__('Windows açılınca başlat')}<small>${__('Doğrudan sistem tepsisine başlar')}</small></span>${sw('data-set="autostart"', st.autostart, __('Windows ile başlat'))}</div>`
       + `<p class="set-note">${__('Uygulamadan tamamen çıkmak için: sistem tepsisindeki simgeye sağ tıkla → Çık.')}</p>`;
   } else {
-    h = setTab === 'eklenti' ? (window.pluginHost ? pluginHost.settingsHtml() : '') : setTab === 'kisayol' ? kisayolHTML() : updateHTML() + `<h4>${__('Bağlantı')}</h4><div class="kv">
+    h = setTab === 'eklenti' ? (window.pluginHost ? pluginHost.settingsHtml() : '') : setTab === 'ortam' ? (window.Runtimes ? Runtimes.settingsHtml() : '') : setTab === 'kisayol' ? kisayolHTML() : updateHTML() + `<h4>${__('Bağlantı')}</h4><div class="kv">
       <span>Claude Code</span><span>${INFO.claude ? `<code>${esc(INFO.claude)}</code>` : __('<b style="color:var(--warn)">Bulunamadı.</b> Claude Code kurulu ve PATH içinde olmalı.')}</span>
       <span>${__('Bildirim portu')}</span><span><code>127.0.0.1:${INFO.hookPort}</code></span>
       <span>${__('Hook ayarları')}</span><span><code>${esc(INFO.hookSettings)}</code></span>
@@ -2818,7 +2919,7 @@ function bindEvents() {
     const d = el.dataset;
     if (d.gsync) { runSync(d.gsync, d.act); return; }
     if (d.gitopen) { openGitFor(d.gitopen); return; }
-    if (d.startnew) { await showPanel('side'); openStartPanel(); }
+    if (d.startnew) { if (!$('#startPanel').hidden && START.anchor === el) closeStartPanel(); else openStartPanel('', el); }
     else if (d.panel) togglePanel(d.panel);
     else if (d.watch) { if (S.mode === 'claude' || S.mode === 'ide') openWatch(d.watch); }
     else if (d.agent) openAgentView(d.agent);
@@ -2864,7 +2965,7 @@ function bindEvents() {
     else if (d.themenew != null) { $('#skinMenu').hidden = true; Themes.openEditor(null); }
     else if (d.themeclaude != null) { $('#skinMenu').hidden = true; $('#settings').hidden = true; Themes.designWithClaude(); }
     else if (d.proj) switchIdeProject(d.proj);
-    else if (d.dir) { IDE.expanded[d.dir] = !IDE.expanded[d.dir]; renderTree(); }
+    else if (d.dir) { IDE.expanded[d.dir] = !dirOpen(d.dir); renderTree(); }
     else if (d.fclose) closeFile(d.fclose);
     else if (d.file) openFile(d.file);
     else if (d.settab) { setTab = d.settab; renderSettings(); }
@@ -2876,6 +2977,12 @@ function bindEvents() {
     else if (d.set) { await setCfg({ settings: { [d.set]: !CFG.settings[d.set] } }); renderSettings(); }
     else if (d.notif) { await setCfg({ settings: { notif: { [d.notif]: !CFG.settings.notif[d.notif] } } }); renderSettings(); }
     else if (d.addpath) addProjectPath(d.addpath, false);
+    else if (d.htmode) {
+      const fp = ist().file;
+      if (d.htmode === 'reload') renderHtml(fp, true);
+      else { if (d.htmode === 'view') IDE.htmlView.add(fp); else IDE.htmlView.delete(fp); showFile(); if (d.htmode === 'src') IDE.cm.focus(); }
+    }
+    else if (d.htbrowser) openInBrowser(ist().file);
     else if (d.mdmode) { const fp = ist().file; if (d.mdmode === 'view') IDE.mdView.add(fp); else IDE.mdView.delete(fp); showFile(); if (d.mdmode === 'src') IDE.cm.focus(); }
     else if (d.tb) toolbar(d.tb);
     else if (d.report) openReport();
@@ -3161,13 +3268,29 @@ async function handleOpen(req) {
 }
 
 /* ---------------- "Proje Başlat" panel ---------------- */
-const START = { sel: 0, view: [] };
+const START = { sel: 0, view: [], anchor: null, mark: null };
 const lowerTr = s => String(s || '').toLocaleLowerCase('tr');
 // a project added a moment ago counts as used then, so it is not listed last for having no sessions
 function lastActivity(pid) { const h = (S.history[pid] || [])[0], p = proj(pid); return Math.max(h ? h.mtime : 0, (p && p.added) || 0); }
-function openStartPanel(query) {
-  if (S.mode !== 'claude') setMode('claude');
-  $('#startPanel').hidden = false;
+// `anchor`: the button it was opened from (the tab strip's "+"); the list then floats under it
+// instead of opening in the Projects panel
+function openStartPanel(query, anchor) {
+  const sp = $('#startPanel');
+  if (anchor) {
+    if (!START.mark) { START.mark = document.createComment('startPanel'); sp.before(START.mark); }
+    document.body.appendChild(sp);
+    sp.classList.add('sp-float');
+    START.anchor = anchor;
+    const r = anchor.getBoundingClientRect(), w = Math.min(400, innerWidth - 16);
+    sp.style.width = w + 'px';
+    sp.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
+    sp.style.top = (r.bottom + 6) + 'px';
+    sp.style.maxHeight = Math.max(220, innerHeight - r.bottom - 18) + 'px';
+  } else {
+    dockStartPanel();
+    if (S.mode !== 'claude') setMode('claude');
+  }
+  sp.hidden = false;
   $('#startBtn').setAttribute('aria-expanded', 'true');
   $('#startQ').value = query || '';
   START.sel = 0;
@@ -3177,7 +3300,18 @@ function openStartPanel(query) {
 function closeStartPanel() {
   $('#startPanel').hidden = true;
   $('#startBtn').setAttribute('aria-expanded', 'false');
+  dockStartPanel();
 }
+// back into the Projects panel after floating under a "+"
+function dockStartPanel() {
+  const sp = $('#startPanel');
+  START.anchor = null;
+  if (!START.mark) return;
+  sp.classList.remove('sp-float');
+  sp.style.width = sp.style.left = sp.style.top = sp.style.maxHeight = '';
+  START.mark.replaceWith(sp); START.mark = null;
+}
+window.addEventListener('resize', () => { if (START.anchor) closeStartPanel(); });
 function renderStartList() {
   const q = lowerTr($('#startQ').value.trim());
   START.view = S.projects

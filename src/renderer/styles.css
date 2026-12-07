@@ -955,6 +955,18 @@ kbd{font:10.5px var(--f-mono);opacity:.75;margin-left:4px}
 .ide .iv-info b{color:var(--fg);font-weight:500}
 .ide .iv-err{display:grid;justify-items:center;gap:8px;color:var(--muted);font-size:13px}
 .ide .iv-err i{font-size:24px}
+/* a file the IDE cannot edit (APK, ZIP, PDF…) */
+.ide .fcard{display:grid;justify-items:center;gap:8px;max-width:460px;padding:28px 32px;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 28px -12px rgba(0,0,0,.5)}
+.ide .fcard .fic{font-size:46px;margin-bottom:6px}
+.ide .fcard b{font-size:15px;font-weight:600;color:var(--fg);word-break:break-all}
+.ide .fcard .fc-meta{font-size:12px;color:var(--muted)}
+.ide .fcard p{margin:6px 0 4px;font-size:13px;color:var(--muted)}
+.ide .fcard .fc-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.ide .fcard .fc-acts .btn i{margin-right:4px}
+/* HTML preview */
+.ide .html-view{position:absolute;inset:0;z-index:10;background:#fff;display:flex}
+.ide .html-view iframe{flex:1;border:0;width:100%;height:100%;background:#fff}
+.ide .html-view .iv-err{margin:auto}
 
 /* status strip under the editor */
 .ide .ed-status{display:flex;align-items:center;gap:2px;height:24px;padding:0 6px;border-top:1px solid var(--line);background:var(--surface-2);font-size:11.5px;color:var(--muted);flex:none;white-space:nowrap;overflow:hidden}
@@ -1150,6 +1162,14 @@ kbd{font:10.5px var(--f-mono);opacity:.75;margin-left:4px}
 .pl-empty{display:grid;justify-items:center;gap:6px;text-align:center;padding:26px 12px;color:var(--muted);font-size:12.5px;border:1px dashed var(--line);border-radius:10px}
 .pl-empty i{font-size:22px;color:var(--accent)}
 .pl-empty b{color:var(--fg)}
+/* Settings → Çalışma ortamları (runtimes.js) */
+.rt-add select{flex:1;min-width:160px}
+.rt-job{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.rt-job .btn{grid-row:1 / span 2;grid-column:2;font-size:11.5px;padding:3px 9px}
+.rt-bar{height:5px;border-radius:3px;background:var(--hover);overflow:hidden}
+.rt-bar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.rt-bar i.busy{opacity:.55;animation:rt-busy 1.2s ease-in-out infinite}
+@keyframes rt-busy{50%{opacity:1}}
 .sw[disabled]{opacity:.4;cursor:not-allowed}
 
 /* plugin sections in the right column */
@@ -1451,3 +1471,30 @@ html.is-mac.is-fullscreen .titlebar .tb-left{padding-left:10px}
 .te-sl b{width:46px;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
 .theme-ed .ui-dlg-f{align-items:center}
 .te-del{color:var(--danger)}
+.ide .crumb .ht-btn{flex:none;padding:3px 8px;font-size:12px;margin-left:6px}
+.ide .crumb .md-seg + .ht-btn{margin-left:6px}
+.ide .crumb .ht-btn + .save-wrap{margin-left:10px}
+/* a narrow group header: its buttons move into the "⋯" menu (dock.js dockNarrow) */
+.dg-acts .dg-more{display:none}
+.dg-head.dg-narrow .dg-acts .dg-more{display:inline-flex}
+.dg-head.dg-narrow .ph-acts button,.dg-head.dg-narrow .dg-acts button:not(.dg-more){display:none !important}
+/* the project folder as the tree's first row; folders that are projects of their own */
+.fx.fx-root{color:var(--fg);font-weight:600;position:sticky;top:0;z-index:2;background:var(--surface-2)}
+.fx.fx-root:hover{background:color-mix(in srgb,var(--hover) 100%,var(--surface-2))}
+.fx.fx-root .fn{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis}
+.fx.fx-root .fx-rp{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:400;font-size:11px;color:var(--muted);opacity:.75;}
+.fx .fx-sub,.fx .fx-pj{flex:none;font-size:9.5px;font-weight:600;letter-spacing:.03em;padding:0 5px;border-radius:999px;background:var(--accent-soft);color:var(--accent);line-height:15px}
+.fx .fx-pj{text-transform:uppercase;font-size:8.5px}
+/* the picture of a mode when the mouse rests on its button (modepeek.js) */
+.mode-peek{position:fixed;z-index:300;width:320px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 40px -10px rgba(0,0,0,.6);pointer-events:none;animation:mpIn .12s ease-out}
+.mode-peek img{display:block;width:100%;border-radius:6px;border:1px solid var(--line)}
+.mode-peek .mp-none{display:grid;justify-items:center;gap:8px;padding:26px 14px;font-size:12px;color:var(--muted);text-align:center;background:var(--surface-2);border-radius:6px}
+.mode-peek .mp-none i{font-size:20px;opacity:.7}
+.mode-peek .mp-cap{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 4px 1px;font-size:11.5px;color:var(--muted)}
+.mode-peek .mp-cap b{color:var(--fg);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mode-peek .mp-cap span{flex:none}
+.mode-peek .mp-live{color:var(--ok)}
+.mode-peek .mp-live i{font-size:7px;vertical-align:middle;animation:mpBlink 1.4s ease-in-out infinite}
+@keyframes mpIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes mpBlink{50%{opacity:.3}}
+.start-panel.sp-float{position:fixed;right:auto;z-index:39} /* under #newMenu (40), its "›" submenu */

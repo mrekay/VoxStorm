@@ -1,0 +1,53 @@
+/* git blame (annotate) column and file history window: gitblame.js */
+
+/* the annotate gutter, left of the line numbers */
+.CodeMirror-gutter.gb-blame{width:210px;border-right:1px solid var(--line)}
+.gb-m{box-sizing:border-box;height:var(--gb-lh,18px);display:flex;align-items:center;gap:7px;padding:0 8px 0 7px;overflow:hidden;white-space:nowrap;
+  font:11px var(--f-mono);color:var(--muted);cursor:pointer;border-left:2px solid transparent}
+.gb-m.gb-odd{background:color-mix(in srgb,var(--fg) 4%,transparent)}
+.gb-m.gb-r1{background:color-mix(in srgb,var(--accent) 9%,transparent);border-left-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.gb-m.gb-r2{background:color-mix(in srgb,var(--accent) 16%,transparent);border-left-color:var(--accent)}
+.gb-m.gb-r1.gb-odd{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.gb-m.gb-r2.gb-odd{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+.gb-m.gb-wip{background:color-mix(in srgb,var(--warn) 12%,transparent);border-left-color:var(--warn)}
+.gb-m.gb-first{box-shadow:inset 0 1px 0 color-mix(in srgb,var(--line) 70%,transparent)}
+.gb-m:hover{color:var(--fg)}
+.gb-m .gb-h{color:var(--accent);flex:none}
+.gb-m .gb-a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fg);opacity:.85}
+.gb-m .gb-a i{font-size:9px;margin-right:4px;color:var(--accent)}
+.gb-m .gb-d{flex:none;opacity:.85}
+.gb-m .gb-wipt{font-style:italic;color:var(--warn);overflow:hidden;text-overflow:ellipsis}
+
+/* crumb buttons */
+.ide .crumb .gb-cbtn{margin-left:auto}
+.ide .crumb .gb-cbtn ~ *{margin-left:6px}
+.ide .crumb .gb-cbtn ~ .save-wrap{margin-left:10px}
+.ide .crumb .gb-cbtn2{margin-left:4px}
+.ide .crumb .gb-cbtn{display:inline-flex;align-items:center;gap:5px}
+.ide .crumb .gb-cbtn i{font-size:10.5px}
+.ide .crumb .gb-cbtn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--fg)}
+
+/* file history window */
+.settings.gitwin.gbh{grid-template-columns:minmax(0,1fr)}
+.gbh .gw-title i{color:var(--accent)}
+.gbh .gw-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.gbh-main{grid-template-columns:360px minmax(0,1fr)}
+.gbh-side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.gbh-side .gw-list{flex:1;border-right:0}
+.gbh-qw{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px}
+.gbh-q{flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;color:var(--fg);font-size:12.5px}
+.gbh-q:focus{outline:none;border-color:var(--accent)}
+.gbh-detail{display:flex;flex-direction:column;overflow:hidden}
+.gbh-detail > .gw-ch{flex:none}
+.gbh-detail > .gw-empty{flex:1}
+.gbh-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.gbh-body > .df{flex:none}
+.gbh-path{font:11.5px var(--f-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.gbh-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.gbh-acts .btn{padding:4px 10px;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.gbh-seg button{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-size:12px}
+.gbh-seg i{font-size:10.5px}
+.gbh-sp{flex:1}
+.gbh-ro{flex:none;display:flex;align-items:center;gap:8px;padding:7px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.gbh-cm{flex:1;min-height:0;position:relative}
+.gbh-cm .CodeMirror{position:absolute;inset:0;height:auto;font:12.5px/1.5 var(--f-mono)}
