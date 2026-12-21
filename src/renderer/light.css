@@ -1,0 +1,21 @@
+/* VoxStorm — light editor window (light.js) */
+html,body{height:100%;margin:0}
+body.le{background:var(--bg);color:var(--fg);font:13px/1.45 var(--f-body);overflow:hidden}
+.le #app{height:100%;display:flex;flex-direction:column}
+.le-grow{flex:1}
+.le-top{flex:none;display:flex;align-items:stretch;height:36px;border-bottom:1px solid var(--line);background:var(--surface-2);-webkit-app-region:drag;user-select:none}
+html.is-mac .le-top{padding-left:78px}
+.le-ic{flex:none;align-self:center;color:var(--accent);padding:0 6px 0 14px}
+.ide.le-tabs{flex:1;min-width:0;height:auto;display:flex;overflow-x:auto;scrollbar-width:none}
+.le-tabs .etab{height:35px;border-bottom:0;-webkit-app-region:no-drag}
+.le-top .win-ctl{-webkit-app-region:no-drag;flex:none}
+.le .CodeMirror{position:absolute;inset:0;height:auto}
+.le-bar,.le-find{flex:none;display:flex;align-items:center;gap:4px;padding:3px 8px;border-bottom:1px solid var(--line);background:var(--surface)}
+.le-bar button,.le-find button{border:0;background:none;color:var(--muted);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap}
+.le-bar button:hover,.le-find button:hover,.le-bar button.on{background:var(--hover);color:var(--fg)}
+.le-path{color:var(--muted);font:11.5px var(--f-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.le-find[hidden]{display:none}
+.le-find input{width:190px;min-width:60px;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:12px var(--f-mono)}
+.le-n{color:var(--muted);font-size:11.5px;min-width:70px}
+.le-code{position:relative;flex:1;min-height:0}
+.le-st{flex:none;display:flex;gap:16px;padding:3px 12px;border-top:1px solid var(--line);background:var(--surface-2);color:var(--muted);font-size:11.5px}

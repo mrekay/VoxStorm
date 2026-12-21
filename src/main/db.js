@@ -168,7 +168,7 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
                   for (const x of [...(e.precedingErrors || []), e]) ctx.error(x.message, x.lineNumber ? b.line + x.lineNumber - 1 : 0, x.code === 'ECANCEL');
                 });
                 req.on('done', () => { req = null; resolve(); });
-                req.query(b.sql);
+                req.batch(b.sql); // a plain batch: query() wraps it in sp_executesql, where #temp tables and BEGIN TRAN do not outlive the call
               });
             }
           }
@@ -842,6 +842,8 @@ module.exports = function registerDb({ ipcMain, app, dialog, getWin, DATA, getPr
     await new Promise((ok, bad) => { out.end(ok); out.on('error', bad); });
     return { ok: true, file: res.filePath, rows: r.rows.length, truncated: r.total > r.rows.length, total: r.total };
   });
+  /* ---------------- tables: structure, rows, designer, plan, activity (dbtable.js: its own IPC handlers) ---------------- */
+  require('./dbtable').register({ handle, withConn, meta, openSession, makeCtx, analyze, tokenize, cell, scrub, friendly, hist: () => HIST });
   handle('db:analyze', (sqlText, type) => analyze(String(sqlText || ''), TYPES[type] ? type : 'mssql'));
 
   /* ---------------- history and saved queries (dbhistory.js: its own IPC handlers), editor state ---------------- */

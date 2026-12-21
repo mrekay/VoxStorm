@@ -78,7 +78,7 @@ module.exports = function agentSshLog({ getSsh, find, authorize, sshRun, winFor,
       const cmd = readCommand(t, scan, follow);
       const what = t.kind === 'journal' ? `journalctl ${t.unit ? '-u ' + t.unit : ''} -n ${scan}${follow ? ' -f (' + follow + ' s)' : ''}` : `tail -n ${scan}${follow ? ' -F (' + follow + ' s)' : ''} -- ${t.path}`;
       if (!(await authorize('ssh', h, ptyId, what))) throw new Error(__('Kullanıcı “{name}” sunucusunun kullanılmasına izin vermedi.', { name: h.name }));
-      const r = await sshRun(ptyId, h, cmd, { sudo: !!a.sudo, timeout_sec: follow + 60 });
+      const r = await sshRun(ptyId, h, cmd, { sudo: !!a.sudo, timeout_sec: follow + 60 }, what);
       const out = String(r.stdout || '');
       let [old, fresh] = out.includes(MARK) ? out.split(MARK + '\n') : [out, null];
       if (fresh == null && out.includes(MARK)) fresh = '';
@@ -92,7 +92,7 @@ module.exports = function agentSshLog({ getSsh, find, authorize, sshRun, winFor,
       const head = [
         __('Sunucu: {name}', { name: h.name }) + ' · ' + (t.kind === 'journal' ? 'journalctl' + (t.unit ? ' -u ' + t.unit : '') : t.path),
         re ? __('Filtre: /{re}/ · {n} eşleşen satır', { re: re.source, n: total }) : '',
-        r.code === -2 ? __('Zaman aşımı: komut durduruldu.') : '',
+        r.code === -2 ? __('Zaman aşımı: komut durduruldu.') : r.code === -3 ? __('Kullanıcı bu komutu VoxStorm’dan durdurdu.') : '',
         r.code > 0 && !out.trim() ? __('Çıkış kodu: {code}', { code: r.code }) : '',
       ].filter(Boolean).join('\n');
       const body = [];

@@ -8,6 +8,18 @@
   // try: what the "Dene" button does (optional)
   const NOTES = [
     {
+      id: '2026-12-21', title: __('Sürüm {v}', { v: '1.4.0' }), date: '2026-12-21',
+      items: [
+        { icon: 'fa-solid fa-paper-plane', title: __('API modu'), text: __('Postman gibi: istekleri koleksiyonlarda sakla, ortam değişkenleri kullan ({{base_url}}), yanıtı düzenli gör. Postman koleksiyonu ve cURL içe aktarılır; Claude da kayıtlı istekleri çalıştırabilir, gizli değerleri görmez.'), try: () => setMode('http') },
+        { icon: 'fa-solid fa-database', title: __('DB modu baştan yapıldı'), text: __('Tabloya çift tıkla: hücreyi düzenle, satır ekle ya da sil, süz, sırala. Değişiklikler önce SQL olarak gösterilir, sonra tek işlemde kaydedilir. Ağaçta sütunlar, anahtarlar, indeksler ve tetikleyiciler; bağlı sunucular en üstte.') },
+        { icon: 'fa-solid fa-pen-ruler', title: __('Tablo tasarlama, plan ve ilişki diyagramı'), text: __('Tabloya sağ tık → Tasarla: sütun, indeks ve yabancı anahtarları formdan değiştir, script’i gör, uygula. Yürütme planı (Ctrl+L), çalışan sorgular ve kilitler, tabloların ilişki diyagramı.') },
+        { icon: 'fa-solid fa-file-pen', title: __('VoxStorm ile aç'), text: __('Dosya ya da klasöre sağ tık → VoxStorm ile aç. Dosya tek başına hafif düzenleyicide, klasör proje olarak açılır. Ayarlar → Pencere’den kapatabilirsin.') },
+        { icon: 'fa-solid fa-eye', title: __('Claude’un SSH’ta yaptıklarını canlı gör'), text: __('Claude ya da Codex bir sunucuda komut çalıştırınca SSH modunda kendi sekmesi açılır: komut, canlı çıktı, sonuç. İstediğin an durdurabilirsin.'), try: () => setMode('ssh') },
+        { icon: 'fa-solid fa-wand-magic-sparkles', title: __('IDE’de otomatik tamamlama ve şablonlar'), text: __('Yazarken öneriler çıkar (Ctrl+Space). doc, for, fn gibi kısaltmaları yazıp Tab’a bas; HTML ve CSS’te Emmet kısaltmaları da çalışır.'), try: () => setMode('ide') },
+      ],
+      small: [__('IDE’den veritabanı paneli ve sorgu bölümü kalktı; veritabanı işleri artık yalnızca DB modunda.'), __('SQL yazarken tablo ve sütun önerileri çıkıyor; Shift+Alt+F sorguyu biçimlendirir.'), __('SQL Server’da geçici tablolar ve BEGIN TRAN aynı sekmede sorgular arasında korunuyor.'), __('IDE’deki oturum sekmeleri AI modundakilerle aynı oldu: gruplar, durumlar, sürükleme.'), __('Sekme kapatma düğmelerinin hizası düzeltildi.'), __('Yan panellerde katlama oku kalktı; en üstteki panelin çarpısı o taraftaki panellerin hepsini gizler, kenardaki simge geri getirir.')],
+    },
+    {
       id: '2026-12-08', title: __('Sürüm {v}', { v: '1.3.0' }), date: '2026-12-08',
       items: [
         { icon: 'fa-solid fa-eye', title: __('IDE’de HTML önizleme'), text: __('HTML dosyasında Kod / Önizleme arasında geç; kaydedince önizleme kendiliğinden yenilenir, istersen tarayıcıda aç. Claude da bir sayfayı sana önizleme olarak açabilir.'), try: () => setMode('ide') },

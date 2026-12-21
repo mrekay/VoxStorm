@@ -34,6 +34,8 @@ function newer(a, b) { // is version a newer than b? 0.7.0 > 0.7.0-beta.2 > 0.7.
   return x.pre.localeCompare(y.pre, 'en', { numeric: true }) > 0;
 }
 
+// flags only: a file the app was opened with is not opened again after an update
+const startArgs = () => process.argv.slice(1).filter(a => a.startsWith('-'));
 module.exports = function updater({ app, net, DATA, settings, notify, onState, beforeRestart }) {
   const DIR = path.join(DATA, 'updates');
   const exe = process.execPath;
@@ -207,7 +209,7 @@ module.exports = function updater({ app, net, DATA, settings, notify, onState, b
   try { Copy-Item -LiteralPath ${q(file.path)} -Destination $a -Force } catch { Move-Item -LiteralPath $old -Destination $a -Force; throw }`,
     }[kind];
     const start = kind === 'portable' ? process.env.PORTABLE_EXECUTABLE_FILE : exe;
-    const args = process.argv.slice(1); // start the new version the way this one was started
+    const args = startArgs(); // start the new version the way this one was started
     const script = `$ErrorActionPreference = 'Stop'
 $log = ${q(path.join(DIR, 'apply.log'))}
 function Log($m) { Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $m) -Encoding UTF8 }
@@ -270,7 +272,7 @@ else
   log 'hata: değiştirilemedi, eski sürüm geri kondu'; [ -d "$APP.old" ] && [ ! -d "$APP" ] && mv "$APP.old" "$APP"
 fi
 rm -rf "$STAGE"
-${relaunch ? `/usr/bin/open -n "$APP"${process.argv.length > 1 ? ' --args ' + process.argv.slice(1).map(q).join(' ') : ''}` : ''}
+${relaunch ? `/usr/bin/open -n "$APP"${startArgs().length ? ' --args ' + startArgs().map(q).join(' ') : ''}` : ''}
 `;
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(sh, script, { mode: 0o755 });
@@ -295,7 +297,7 @@ i=0; while kill -0 ${process.pid} 2>/dev/null && [ $i -lt 120 ]; do sleep 0.5; i
 if kill -0 ${process.pid} 2>/dev/null; then log 'hata: VoxStorm kapanmadı'; exit 1; fi
 TMP="$IMG.new"
 if cp "$NEW" "$TMP" && chmod +x "$TMP" && mv -f "$TMP" "$IMG"; then log 'kuruldu'; rm -f "$NEW"; else log 'hata: değiştirilemedi'; rm -f "$TMP"; fi
-${relaunch ? `nohup "$IMG"${process.argv.length > 1 ? ' ' + process.argv.slice(1).map(q).join(' ') : ''} >/dev/null 2>&1 &` : ''}
+${relaunch ? `nohup "$IMG"${startArgs().length ? ' ' + startArgs().map(q).join(' ') : ''} >/dev/null 2>&1 &` : ''}
 `;
     fs.mkdirSync(DIR, { recursive: true });
     fs.writeFileSync(sh, script, { mode: 0o755 });

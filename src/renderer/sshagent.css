@@ -1,0 +1,23 @@
+/* VoxStorm SSH mode: live view of what Claude / Codex run on a host (sshagent.js). Theme tokens only. */
+.ssh-dot.idle{background:var(--muted)}
+.sag-wrap{flex:1;min-height:0;position:relative;display:flex}
+.sag-list{flex:1;min-width:0;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:10px;outline:none}
+.sag-list:empty::before{content:"—";color:var(--muted);margin:auto}
+.sag-run{flex:none;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--term-bg);color:var(--term-fg)}
+.sag-run header{display:flex;align-items:center;gap:8px;padding:4px 6px 4px 10px;background:var(--surface-2);color:var(--fg);cursor:pointer;min-height:30px}
+.sag-k{font-size:11px;color:var(--muted)}
+.sag-meta{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sag-st{font-size:11.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sag-st.busy{color:var(--warn)}
+.sag-st.ok{color:var(--ok)}
+.sag-st.bad{color:var(--danger)}
+.sag-run pre{margin:0;font-family:var(--f-mono);font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.sag-cmd{padding:7px 10px;max-height:150px;overflow:auto;font-weight:600}
+.sag-cmd::before{content:"$ ";color:var(--term-dim)}
+.sag-out{padding:7px 10px;max-height:380px;overflow:auto;border-top:1px solid var(--line)}
+.sag-out:empty{display:none}
+.sag-out .err{color:var(--danger)}
+.sag-err{padding:6px 10px;font-size:12px;color:var(--danger);border-top:1px solid var(--line);user-select:text}
+.sag-run.shut .sag-out{display:none}
+.sag-run.shut .sag-cmd{max-height:32px;overflow:hidden}
+.sag-live{width:7px;height:7px;border-radius:50%;background:var(--warn);animation:sshPulse 1s infinite;flex:none}

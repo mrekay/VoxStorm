@@ -11,8 +11,13 @@
 <link rel="stylesheet" href="../../node_modules/codemirror/addon/search/matchesonscrollbar.css">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="db.css">
+<link rel="stylesheet" href="dbtable.css">
 <link rel="stylesheet" href="ssh.css">
 <link rel="stylesheet" href="sshlog.css">
+<link rel="stylesheet" href="sshagent.css">
+<link rel="stylesheet" href="../../node_modules/codemirror/addon/hint/show-hint.css">
+<link rel="stylesheet" href="complete.css">
+<link rel="stylesheet" href="httpclient.css">
 <link rel="stylesheet" href="docker.css">
 <link rel="stylesheet" href="whatsnew.css">
 <link rel="stylesheet" href="tabgroups.css">
@@ -32,6 +37,7 @@
       <button role="tab" data-mode="ide" title="IDE modu (Ctrl+2)"><i class="fa-solid fa-code"></i>IDE</button>
       <button role="tab" data-mode="db" title="Veritabanı modu (Ctrl+3)"><i class="fa-solid fa-database"></i>DB</button>
       <button role="tab" data-mode="ssh" title="SSH modu: terminal, SFTP dosya yöneticisi, tüneller ve Uzak Masaüstü (Ctrl+4)"><i class="fa-solid fa-server"></i>SSH</button>
+      <button role="tab" data-mode="http" title="API modu: HTTP istekleri, koleksiyonlar ve ortamlar (Ctrl+5)"><i class="fa-solid fa-paper-plane"></i>API</button>
     </div>
     <div class="tb-right">
       <span class="plug-tb" id="plugTb"></span>
@@ -52,7 +58,7 @@
     <nav class="rail act-bar rail-left" id="leftRail" aria-label="Sol panel"></nav>
     <div class="dock-side dock-left" id="leftCol"></div>
     <main class="center">
-      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="tabs sess-tabs" id="tabs" role="tablist"></div>
       <div class="term-slot" id="centerSlot"></div>
     </main>
     <div class="dock-side dock-right" id="rightCol"></div>
@@ -106,8 +112,6 @@
       </div>
       <div class="tg" style="margin-left:auto">
         <button class="tb" data-tb="ex" id="tbEx" title="Dosya gezginini göster / gizle (Ctrl+Shift+E)"><i class="fa-solid fa-table-columns"></i><span>Gezgin</span></button>
-        <button class="tb" id="tbSql" title="Seçili SQL'i DB panelinde seçili bağlantıda çalıştır (Ctrl+Shift+Enter)"><i class="fa-solid fa-play"></i><span>SQL çalıştır</span></button>
-        <button class="tb" id="tbDb" title="DB sorgu panelini göster / gizle" aria-pressed="false"><i class="fa-solid fa-database"></i><span>DB paneli</span></button>
         <button class="tb" data-tb="panel" id="tbPanel" title="Claude panelini göster / gizle (Ctrl+Shift+D)"><i class="fa-solid fa-terminal"></i><span>Claude paneli</span></button>
         <button class="tb accent" data-tb="ask" title="Açık dosyayı ya da seçili satırları Claude'a sor"><i class="fa-solid fa-comment-dots"></i><span>Claude'a sor</span></button>
       </div>
@@ -144,11 +148,10 @@
         <div class="html-view" id="htmlView" hidden></div>
       </div>
       <div class="ed-status" id="edStatus" hidden></div>
-      <section class="db idb-res" id="idbRes" aria-label="DB sorgu paneli" hidden></section>
       <section class="bpanel" id="bpanel">
         <div class="bp-grip" id="bpGrip" role="separator" aria-label="Panel boyutunu değiştir" title="Sürükle: boyutu değiştir · Çift tık: varsayılan boyut"></div>
         <div class="bp-h">
-          <div class="ptabs" id="ptabs"></div>
+          <div class="ptabs sess-tabs" id="ptabs" role="tablist"></div>
           <span class="bp-acts"><button class="ghost icon" data-tb="dock" id="bpDock" title="Paneli sağa al" aria-label="Paneli sağa al"><i class="fa-solid fa-table-columns"></i></button><button class="ghost icon" data-tb="panel" title="Paneli gizle (Ctrl+Shift+D)" aria-label="Claude panelini gizle"><i class="fa-solid fa-xmark"></i></button></span>
         </div>
         <div class="term-slot" id="ideSlot"></div>
@@ -168,7 +171,6 @@
         <div class="ps-sum" id="psSum" aria-live="polite"></div>
         <div class="ps-res" id="psRes"></div>
       </div>
-    <div class="db idb-side" id="idbSide"></div>
     <div class="db iftp-side" id="iftpSide"></div>
     <div class="plug-side plug-side-ide" id="plugSideIde" hidden></div>
     </div>
@@ -187,6 +189,7 @@
   <div class="db" id="dbView" hidden></div>
   <!-- SSH MODE: filled by ssh.js -->
   <div class="ssh" id="sshView" hidden></div>
+  <div class="http" id="httpView" hidden></div>
   <div class="plug-view" id="plugView" hidden></div>
   <aside class="plug-drawer" id="plugDrawer" hidden aria-label="Eklenti paneli"><div class="pd-h"><span class="pd-t"></span><button class="ghost icon" data-plclose="1" title="Kapat (Esc)" aria-label="Paneli kapat"><i class="fa-solid fa-xmark"></i></button></div><div class="pd-body"></div></aside>
 
@@ -302,21 +305,33 @@
 <script src="../../node_modules/codemirror/mode/dockerfile/dockerfile.js"></script>
 <script src="../../node_modules/marked/lib/marked.umd.js"></script>
 <script src="../../node_modules/dompurify/dist/purify.min.js"></script>
+<script src="../../node_modules/codemirror/addon/edit/closetag.js"></script>
+<script src="../../node_modules/codemirror/addon/comment/continuecomment.js"></script>
+<script src="../../node_modules/codemirror/addon/hint/show-hint.js"></script>
 <script src="ui.js"></script>
 <script src="dock.js"></script>
 <script src="idemenu.js"></script>
 <script src="themes.js"></script>
 <script src="termpaths.js"></script>
+<script src="filetypes.js"></script>
+<script src="complete.js"></script>
 <script src="app.js"></script>
 <script src="tabgroups.js"></script>
 <script src="modepeek.js"></script>
+<script src="dbicons.js"></script>
+<script src="dbformat.js"></script>
 <script src="db.js"></script>
+<script src="dbdata.js"></script>
+<script src="dbdesign.js"></script>
+<script src="dbactivity.js"></script>
+<script src="dber.js"></script>
 <script src="ssh.js"></script>
 <script src="sshlog.js"></script>
+<script src="sshagent.js"></script>
+<script src="httpclient.js"></script>
 <script src="docker.js"></script>
 <script src="whatsnew.js"></script>
 <script src="closedtabs.js"></script>
-<script src="idedb.js"></script>
 <script src="ftp.js"></script>
 <script src="plugins.js"></script>
 <script src="runtimes.js"></script>

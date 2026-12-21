@@ -1,0 +1,12 @@
+/* VoxStorm — completion list and template fields (complete.js); on top of CodeMirror's show-hint.css */
+body .CodeMirror-hints{background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:7px;font-family:var(--f-mono);font-size:12px;z-index:90;padding:4px;max-height:17em;min-width:240px}
+body .CodeMirror-hint{color:var(--fg);border-radius:4px;padding:2px 8px;max-width:560px}
+.CodeMirror-hint .edc-k{width:16px;font-size:9.5px;text-align:center;margin-right:6px;color:var(--muted);display:inline-block}
+.CodeMirror-hint .k-tpl{color:var(--warn)}
+.CodeMirror-hint .k-kw,.CodeMirror-hint .k-prop{color:var(--accent)}
+.CodeMirror-hint .k-fn,.CodeMirror-hint .k-tag{color:var(--ok)}
+.CodeMirror-hint .k-class{color:var(--danger)}
+.CodeMirror-hint small{float:right;margin-left:24px;color:var(--muted);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+body li.CodeMirror-hint-active{background:var(--accent);color:var(--on-accent)}
+li.CodeMirror-hint-active small,li.CodeMirror-hint-active .edc-k{color:inherit;opacity:.85}
+.edc-field{background:color-mix(in srgb,var(--accent) 16%,transparent);outline:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:2px}

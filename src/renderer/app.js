@@ -387,7 +387,7 @@ function activate(id) {
   $$('.term-pane').forEach(x => x.classList.toggle('on', x === t.el));
   renderAll();
   // with many tabs the strip scrolls sideways: bring the activated one into view (sidebar click, Ctrl+Tab, notification)
-  for (const sel of ['#tabs .tab.active', '#ptabs .ptab.on']) { const on = $(sel); if (on && on.offsetParent) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  for (const sel of ['#tabs .tab.active', '#ptabs .tab.active']) { const on = $(sel); if (on && on.offsetParent) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   requestAnimationFrame(() => {
     fitActive();
     if (t.kind === 'watch') setWatchView(t, t.view);
@@ -1012,13 +1012,14 @@ function extRow(s, showDir) {
   return `<li><button class="sess live ext ${w && w.id === S.active ? 'active' : ''}${attnCls(at)}" data-watch="${s.sessionId}" title="${esc(tip)}"><span class="dot ${st}"></span><span class="sess-t">${showDir ? `<span class="sess-dir">${esc(baseName(s.cwd))}</span> ` : ''}${esc(s.title)}</span><span class="sess-time ext-tag">${__('dışarıda')}</span></button></li>`;
 }
 function renderTabs() {
-  const tabHTML = t => `<div class="tab ${t.id === S.active ? 'active' : ''}${attnCls(t.attn)}" role="tab"><button data-tab="${t.id}" title="${esc((proj(t.projectId) || {}).name)} · ${esc(t.title)} · ${STATUS_TEXT[t.status]}"><span class="tab-p">${esc((proj(t.projectId) || {}).name || '')}</span>${tabIcon(t)}<span class="tab-t">${esc(t.title)}</span></button><button class="tab-x" data-close="${t.id}" aria-label="${esc(__('Terminali kapat'))}" title="${esc(__('Kapat'))}">×</button></div>`;
+  const tabHTML = t => `<div class="tab ${t.id === S.active ? 'active' : ''}${attnCls(t.attn)}" role="tab"><button data-tab="${t.id}" title="${esc((proj(t.projectId) || {}).name)} · ${esc(t.title)} · ${STATUS_TEXT[t.status]}"><span class="tab-p">${esc((proj(t.projectId) || {}).name || '')}</span>${tabIcon(t)}<span class="tab-t">${esc(t.title)}</span></button><button class="tab-x" data-close="${t.id}" aria-label="${esc(__('Terminali kapat'))}" title="${esc(__('Kapat'))}"><i class="fa-solid fa-xmark"></i></button></div>`;
   $('#tabs').innerHTML = S.tabs.length
     ? tabStripHTML(tabHTML) + `<button class="tabs-add" data-startnew="1" title="${esc(__('Yeni oturum (Ctrl+Shift+P)'))}" aria-label="${esc(__('Yeni oturum aç'))}"><i class="fa-solid fa-plus"></i></button>` + (window.closedTabs ? closedTabs.buttonHtml() : '')
     : `<span class="tabs-empty">${__('Açık terminal yok')}</span><button class="tabs-add wide" data-startnew="1" title="${esc(__('Bir projede oturum başlat (Ctrl+Shift+P)'))}"><i class="fa-solid fa-plus"></i> ${__('Oturum aç')}</button>` + (window.closedTabs ? closedTabs.buttonHtml(true) : '');
   // IDE bottom panel: only the selected project's terminals
   const pt = S.tabs.filter(t => t.projectId === IDE.project);
-  $('#ptabs').innerHTML = pt.map(t => `<button class="ptab ${t.id === S.active ? 'on' : ''}${attnCls(t.attn)}" data-tab="${t.id}" title="${esc(t.title)}">${tabIcon(t)}${esc(t.title)}</button>`).join('')
+  // the same strip as in AI mode (groups, close, drag), without the project name on each tab
+  $('#ptabs').innerHTML = tabStripHTML(tabHTML, pt)
     + (IDE.project ? `<button class="ptab new" data-new="${IDE.project}"><i class="fa-solid fa-plus"></i> ${__('Oturum')}</button><button class="ptab new caret" data-newmenu="${IDE.project}" title="${esc(__('Terminal ya da PowerShell aç'))}" aria-label="${esc(__('Diğer terminal türleri'))}"><i class="fa-solid fa-caret-down"></i></button>` : '');
   // empty state over the terminal area
   let empty = $('#termEmpty');
@@ -1196,30 +1197,7 @@ const IDE = {
   view: 'files', git: { repo: false, files: {}, dirs: new Set(), branch: '' }, index: {}, watched: null, reveal: null, menu: null,
   search: { q: '', case: false, word: false, regex: false, res: null, busy: false, closed: new Set(), token: 0 },
 };
-const MODES = {
-  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx', ts: 'text/typescript', tsx: 'text/typescript-jsx', json: 'application/json',
-  css: 'css', scss: 'text/x-scss', less: 'text/x-less', html: 'htmlmixed', htm: 'htmlmixed', xml: 'xml', svg: 'xml', vue: 'htmlmixed',
-  md: 'markdown', markdown: 'markdown', py: 'python', go: 'go', rs: 'rust', c: 'text/x-csrc', h: 'text/x-csrc', cpp: 'text/x-c++src', hpp: 'text/x-c++src', cc: 'text/x-c++src',
-  cs: 'text/x-csharp', java: 'text/x-java', kt: 'text/x-kotlin', dart: 'text/x-java', sh: 'shell', bash: 'shell', ps1: 'powershell', psm1: 'powershell',
-  yml: 'yaml', yaml: 'yaml', sql: 'sql', toml: 'toml', dockerfile: 'dockerfile', gd: 'python',
-  php: 'application/x-httpd-php', phtml: 'application/x-httpd-php', php3: 'application/x-httpd-php', php4: 'application/x-httpd-php', php5: 'application/x-httpd-php', php7: 'application/x-httpd-php', php8: 'application/x-httpd-php', phps: 'application/x-httpd-php', inc: 'application/x-httpd-php',
-};
-const LANG_NAMES = {
-  javascript: 'JavaScript', jsx: 'JSX', 'text/typescript': 'TypeScript', 'text/typescript-jsx': 'TSX', 'application/json': 'JSON', css: 'CSS', 'text/x-scss': 'SCSS',
-  'text/x-less': 'Less', htmlmixed: 'HTML', xml: 'XML', markdown: 'Markdown', python: 'Python', go: 'Go', rust: 'Rust', 'text/x-csrc': 'C', 'text/x-c++src': 'C++',
-  'text/x-csharp': 'C#', 'text/x-java': 'Java', 'text/x-kotlin': 'Kotlin', shell: 'Shell', powershell: 'PowerShell', yaml: 'YAML', sql: 'SQL', toml: 'TOML', dockerfile: 'Dockerfile', 'application/x-httpd-php': 'PHP',
-};
-const extOf = p => { const b = p.split(/[\\/]/).pop().toLowerCase(); return b === 'dockerfile' ? 'dockerfile' : (b.includes('.') ? b.split('.').pop() : ''); };
-const baseName = p => p.split(/[\\/]/).pop();
-const langName = fp => ({ dart: 'Dart', gd: 'GDScript', svg: 'SVG', vue: 'Vue' })[extOf(fp)] || LANG_NAMES[MODES[extOf(fp)]] || __('Düz metin');
-const isImage = fp => /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i.test(fp);
-const isHtml = fp => /\.(html?|xhtml)$/i.test(fp);
-/* files that are never text: the IDE shows a card for them (size, open in folder / default app) instead of
-   reading them, and a Ctrl+click in the terminal shows them in their folder (an APK in build/…) */
-const NOT_TEXT = /\.(apk|aab|xapk|ipa|exe|dll|so|dylib|lib|a|o|obj|pdb|ilk|exp|class|jar|war|aar|dex|odex|bin|img|iso|dmg|msi|msix|appx|deb|rpm|appimage|zip|rar|7z|tar|gz|tgz|bz2|xz|zst|lz|cab|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|mp3|mp4|m4a|m4v|mov|avi|mkv|wav|flac|ogg|oga|webm|wmv|aac|ttf|otf|woff2?|eot|psd|ai|sketch|fig|xd|blend|fbx|glb|gltf|obj3d|unitypackage|db|sqlite3?|mdb|accdb|keystore|jks|pfx|p12|der|node|wasm|pyc|pyo|pak|dat|tiff?|heic|raw|cr2|nef)$/i;
-const ideCanOpen = fp => isImage(fp) || !NOT_TEXT.test(fp);
 const RUNS_AS_PROGRAM = /\.(exe|com|scr|msi|msix|appx|bat|cmd|ps1|vbs|js|jar|apk|aab|xapk|sh|py|appimage|deb|rpm)$/i;
-const dirOf = fp => fp.slice(0, Math.max(fp.lastIndexOf('\\'), fp.lastIndexOf('/')));
 const joinP = (dir, name) => dir.replace(/[\\/]+$/, '') + SEP + name;
 const projRoot = () => { const p = proj(IDE.project); return p ? p.path.replace(/[\\/]+$/, '') : ''; };
 const relOf = fp => { const r = projRoot(); return r && normPath(fp).startsWith(normPath(r) + SEP) ? fp.slice(r.length + 1) : fp; };
@@ -1235,37 +1213,6 @@ function nameError(v, allowSub) {
   if (s.split(/[\\/]/).some(x => x === '..' || x === '.')) return __('"." ve ".." kullanılamaz.');
   if (/[. ]$/.test(s)) return __('Ad nokta ya da boşlukla bitemez.');
   return '';
-}
-/* file icons (Font Awesome): [icon class, colour] per extension */
-const FILE_TYPES = {
-  js: ['fa-brands fa-js', '#e5c04a'], mjs: ['fa-brands fa-js', '#e5c04a'], cjs: ['fa-brands fa-js', '#e5c04a'], jsx: ['fa-brands fa-react', '#38bdf8'],
-  ts: ['fa-solid fa-file-code', '#4b8fe0'], tsx: ['fa-brands fa-react', '#4b8fe0'], json: ['fa-solid fa-file-code', '#f2b155'],
-  md: ['fa-brands fa-markdown', '#a78bfa'], markdown: ['fa-brands fa-markdown', '#a78bfa'],
-  css: ['fa-brands fa-css3-alt', '#38bdf8'], scss: ['fa-brands fa-sass', '#e070a8'], sass: ['fa-brands fa-sass', '#e070a8'], less: ['fa-brands fa-less', '#5b8fd0'],
-  html: ['fa-brands fa-html5', '#f0884a'], htm: ['fa-brands fa-html5', '#f0884a'], xml: ['fa-solid fa-file-code', '#f0884a'], svg: ['fa-solid fa-file-image', '#f0b44a'],
-  vue: ['fa-brands fa-vuejs', '#42b883'], py: ['fa-brands fa-python', '#5a9fd4'], java: ['fa-brands fa-java', '#e07a4f'], go: ['fa-brands fa-golang', '#29beb0'],
-  rs: ['fa-brands fa-rust', '#e0855a'], php: ['fa-brands fa-php', '#8892d8'], swift: ['fa-brands fa-swift', '#f07a4a'], dart: ['fa-solid fa-file-code', '#3cb4e6'],
-  cs: ['fa-solid fa-hashtag', '#9b7be6'], c: ['fa-solid fa-c', '#6b9be0'], h: ['fa-solid fa-c', '#8a9bb0'], cpp: ['fa-solid fa-file-code', '#6b9be0'],
-  kt: ['fa-solid fa-file-code', '#a97bff'], rb: ['fa-solid fa-gem', '#e05555'], gd: ['fa-solid fa-gamepad', '#6aa0d8'],
-  sh: ['fa-solid fa-terminal', '#7fc47f'], bash: ['fa-solid fa-terminal', '#7fc47f'], ps1: ['fa-solid fa-terminal', '#5a8fe6'], bat: ['fa-solid fa-terminal', '#9aa3ad'], cmd: ['fa-solid fa-terminal', '#9aa3ad'],
-  yml: ['fa-solid fa-sliders', '#e07a8a'], yaml: ['fa-solid fa-sliders', '#e07a8a'], toml: ['fa-solid fa-sliders', '#c6a080'], ini: ['fa-solid fa-sliders', '#9aa3ad'],
-  conf: ['fa-solid fa-sliders', '#9aa3ad'], config: ['fa-solid fa-sliders', '#9aa3ad'], env: ['fa-solid fa-key', '#e5c04a'], htaccess: ['fa-solid fa-shield-halved', '#9aa3ad'],
-  sql: ['fa-solid fa-database', '#f0a640'], db: ['fa-solid fa-database', '#f0a640'], sqlite: ['fa-solid fa-database', '#f0a640'],
-  xlsx: ['fa-solid fa-file-excel', '#3fae6a'], xls: ['fa-solid fa-file-excel', '#3fae6a'], csv: ['fa-solid fa-file-csv', '#3fae6a'],
-  docx: ['fa-solid fa-file-word', '#4b84e0'], doc: ['fa-solid fa-file-word', '#4b84e0'], pptx: ['fa-solid fa-file-powerpoint', '#e0703f'], pdf: ['fa-solid fa-file-pdf', '#e05555'],
-  png: ['fa-solid fa-file-image', '#3fbfa0'], jpg: ['fa-solid fa-file-image', '#3fbfa0'], jpeg: ['fa-solid fa-file-image', '#3fbfa0'], gif: ['fa-solid fa-file-image', '#3fbfa0'],
-  webp: ['fa-solid fa-file-image', '#3fbfa0'], ico: ['fa-solid fa-file-image', '#3fbfa0'], bmp: ['fa-solid fa-file-image', '#3fbfa0'], avif: ['fa-solid fa-file-image', '#3fbfa0'],
-  txt: ['fa-solid fa-file-lines', '#9aa3ad'], log: ['fa-solid fa-file-lines', '#9aa3ad'], lock: ['fa-solid fa-lock', '#8a8f98'],
-  zip: ['fa-solid fa-file-zipper', '#b8925a'], rar: ['fa-solid fa-file-zipper', '#b8925a'], '7z': ['fa-solid fa-file-zipper', '#b8925a'],
-  exe: ['fa-brands fa-windows', '#9aa3ad'], dll: ['fa-solid fa-gears', '#9aa3ad'], dockerfile: ['fa-brands fa-docker', '#3b9ce6'],
-  gitignore: ['fa-brands fa-git-alt', '#e0703f'], gitattributes: ['fa-brands fa-git-alt', '#e0703f'], npmrc: ['fa-brands fa-npm', '#e05555'],
-};
-const SPECIAL_FILES = { 'package.json': ['fa-brands fa-node-js', '#7fc47f'], 'package-lock.json': ['fa-brands fa-npm', '#e05555'], 'claude.md': ['fa-solid fa-robot', '#a78bfa'] };
-function fileIcon(name) {
-  const b = baseName(name).toLowerCase();
-  const ext = b === 'dockerfile' ? 'dockerfile' : b.startsWith('.env') ? 'env' : b.startsWith('.') && !b.slice(1).includes('.') ? b.slice(1) : (b.includes('.') ? b.split('.').pop() : '');
-  const [icon, color] = SPECIAL_FILES[b] || FILE_TYPES[ext] || ['fa-regular fa-file', '#8e95a0'];
-  return `<i class="fic ${icon}" style="--c:${color}" aria-hidden="true"></i>`;
 }
 const FOLDER = '<i class="fold fa-solid fa-folder" aria-hidden="true"></i>';
 const FOLDER_OPEN = '<i class="fold fa-solid fa-folder-open" aria-hidden="true"></i>';
@@ -1357,15 +1304,17 @@ const splitBom = text => (text.charCodeAt(0) === 0xFEFF ? { text: text.slice(1),
 
 function setupEditor() {
   IDE.cm = CodeMirror($('#code'), {
-    theme: 'claudelot', lineNumbers: true, matchBrackets: true, autoCloseBrackets: true, styleActiveLine: true,
+    theme: 'claudelot', lineNumbers: true, matchBrackets: true, autoCloseBrackets: true, autoCloseTags: true, continueComments: true, styleActiveLine: true,
     indentUnit: 2, tabSize: 2, value: '', lineWrapping: !!IDE.ui.wrap,
     extraKeys: cmKeys({
       'Ctrl-S': () => saveFile(),
       'Ctrl-F': () => imFind(false),
-      Tab: cm => (cm.somethingSelected() ? cm.indentSelection('add') : cm.replaceSelection('  ')),
-      'Shift-Tab': cm => cm.indentSelection('subtract'),
+      // a live template or abbreviation ("doc" + Tab), the next field of one, else indent (complete.js)
+      Tab: cm => { if (!EdComplete.tab(cm)) { if (cm.somethingSelected()) cm.indentSelection('add'); else cm.replaceSelection('  '); } },
+      'Shift-Tab': cm => { if (!EdComplete.tabBack(cm)) cm.indentSelection('subtract'); },
     }),
   });
+  EdComplete.attach(IDE.cm, { file: () => ist().file || '', docs: () => ist().tabs.map(k => IDE.files[k] && IDE.files[k].doc).filter(Boolean), root: projRoot });
   IDE.cm.getWrapperElement().hidden = true;
   IDE.cm.on('changes', () => renderEdChrome());
   IDE.cm.on('cursorActivity', () => renderEdStatus());
@@ -1786,7 +1735,6 @@ async function askClaude(target, targetIsDir) {
 function setExView(v) {
   // the explorer views are panels of the IDE dock (dock.js): show the one asked for
   IDE.view = v;
-  if (window.ideDb && v === 'db') ideDb.showSide(true);
   if (typeof dockIdeShow === 'function' && S.mode === 'ide') dockIdeShow(v);
   if (v === 'search') { renderSearch(); requestAnimationFrame(() => { $('#psIn').focus(); $('#psIn').select(); }); }
 }
@@ -2256,6 +2204,7 @@ function setMode(m, initial) {
   $('#ideView').hidden = m !== 'ide';
   $('#dbView').hidden = m !== 'db';
   $('#sshView').hidden = m !== 'ssh';
+  $('#httpView').hidden = m !== 'http';
   if (window.pluginHost) pluginHost.onMode(m);
   const host = $('#termHost');
   (m === 'ide' ? $('#ideSlot') : $('#centerSlot')).appendChild(host);
@@ -2269,7 +2218,6 @@ function setMode(m, initial) {
     }
     applyIdeUi();
     showFile();
-    if (window.ideDb && !IDE.dbBuilt) { IDE.dbBuilt = true; ideDb.showSide(true); } // the DB panel of the IDE dock
     if (window.ideFtp) ideFtp.ensure(); // the Deployment panel (FTP / SFTP)
   } else if (!tabById(S.active) && S.tabs.length) S.active = S.tabs[S.tabs.length - 1].id;
   if (typeof applyPanels === 'function') applyPanels(); // the dock of this mode (AI or IDE)
@@ -2281,6 +2229,7 @@ function setMode(m, initial) {
   // DB mode lives in db.js; it exposes window.dbMode = { show, hide }
   if (window.dbMode) { if (m === 'db') window.dbMode.show(); else window.dbMode.hide(); }
   if (window.sshMode) { if (m === 'ssh') window.sshMode.show(); else window.sshMode.hide(); }
+  if (window.httpMode) { if (m === 'http') window.httpMode.show(); else window.httpMode.hide(); }
 }
 
 /* ---------------- detached mode windows ----------------
@@ -2841,6 +2790,7 @@ function renderSettings() {
       + `<div class="set-row"><span>${__('Kapat düğmesi tepsiye küçültsün')}<small>${__('Kapalıysa × düğmesi çıkış onayı sorar')}</small></span>${sw('data-set="closeToTray"', st.closeToTray, __('Tepsiye küçült'))}</div>`
       + `<div class="set-row"><span>${__('Açılışta karşılama ekranını göster')}<small>${__('Proje seçme ve arama penceresi')}</small></span>${sw('data-set="welcome"', st.welcome !== false, __('Karşılama ekranı'))}</div>`
       + `<div class="set-row"><span>${__('Windows açılınca başlat')}<small>${__('Doğrudan sistem tepsisine başlar')}</small></span>${sw('data-set="autostart"', st.autostart, __('Windows ile başlat'))}</div>`
+      + (IS_WIN ? `<div class="set-row"><span>${__('Sağ tık menüsünde “VoxStorm ile aç”')}<small>${__('Dosyalar hafif düzenleyicide, klasörler proje olarak açılır. Windows 11’de “Diğer seçenekleri göster” altındadır.')}</small></span>${sw('data-set="explorerMenu"', st.explorerMenu !== false, __('VoxStorm ile aç'))}</div>` : '')
       + `<p class="set-note">${__('Uygulamadan tamamen çıkmak için: sistem tepsisindeki simgeye sağ tıkla → Çık.')}</p>`;
   } else {
     h = setTab === 'eklenti' ? (window.pluginHost ? pluginHost.settingsHtml() : '') : setTab === 'ortam' ? (window.Runtimes ? Runtimes.settingsHtml() : '') : setTab === 'kisayol' ? kisayolHTML() : updateHTML() + `<h4>${__('Bağlantı')}</h4><div class="kv">
@@ -3249,6 +3199,7 @@ async function handleOpen(req) {
   if (req.action === 'ide') {
     if (S.mode !== 'ide') setMode('ide');
     switchIdeProject(p.id);
+    if (req.file) openFile(req.file); // from the light editor (openwith.js)
     return;
   }
   if (S.mode !== 'claude') setMode('claude');
@@ -3357,6 +3308,7 @@ const SHORTCUTS = [
   { group: __('Genel'), keys: 'Ctrl+2', label: __('IDE modu'), run: () => setMode('ide') },
   { group: __('Genel'), keys: 'Ctrl+3', label: __('Veritabanı (DB) modu'), run: () => setMode('db') },
   { group: __('Genel'), keys: 'Ctrl+4', label: __('SSH modu (terminal, SFTP, RDP)'), run: () => setMode('ssh') },
+  { group: __('Genel'), keys: 'Ctrl+5', label: __('API modu (HTTP istekleri)'), run: () => setMode('http') },
   { group: __('Genel'), keys: 'Ctrl+Shift+M', label: __('Modu ayrı pencerede aç / ana pencereye geri al (mod düğmesinde sağ tık da olur)'), run: () => toggleDetach() },
   { group: __('Genel'), keys: 'Ctrl+Shift+P', label: __('Proje Başlat paneli'), run: () => showPanel('side').then(() => openStartPanel()) },
   { group: __('Genel'), keys: 'Ctrl+Shift+O', label: __('Karşılama ekranı'), run: () => api.send('app:welcome') },
@@ -3397,6 +3349,8 @@ const SHORTCUTS = [
   { group: 'IDE', keys: 'Shift+Alt+↑ / Shift+Alt+↓', label: __('Satırı yukarı / aşağı çoğalt') },
   { group: 'IDE', keys: 'Ctrl+Shift+K', label: __('Satırı sil') },
   { group: 'IDE', keys: 'Ctrl+J', label: __('Satırları birleştir') },
+  { group: 'IDE', keys: 'Ctrl+Space', label: __('Tamamlama önerilerini göster') },
+  { group: 'IDE', keys: 'Tab', label: __('Kısaltmayı aç (doc, for, fn, Emmet…) / şablonda sonraki alan') },
   { group: 'IDE', keys: 'Ctrl+Enter / Ctrl+Shift+Enter', label: __('Alta / üste yeni satır ekle') },
   { group: 'IDE', keys: 'Ctrl+D', label: __('Sonraki eşleşmeyi de seç (çoklu imleç)') },
   { group: 'IDE', keys: 'Ctrl+Shift+L', label: __('Tüm eşleşmeleri seç') },
@@ -3942,7 +3896,7 @@ async function init() {
   api.on('live-sessions', setLive);
   try { setLive(await api.invoke('live:list')); } catch (_) {}
   await winInit();
-  setMode(['ide', 'db', 'ssh'].includes(CFG.settings.mode) ? CFG.settings.mode : 'claude', true);
+  setMode(['ide', 'db', 'ssh', 'http'].includes(CFG.settings.mode) ? CFG.settings.mode : 'claude', true);
   refreshUsage();
   setInterval(refreshUsage, 120000);
   setInterval(renderSide, 60000);

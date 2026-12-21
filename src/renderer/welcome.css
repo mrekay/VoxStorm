@@ -35,7 +35,7 @@
 .wl-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 8px;border-radius:9px;cursor:pointer;position:relative}
 .wl-row:hover{background:var(--hover)}
 .wl-row.sel{background:var(--accent-soft)}
-.wl-av{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;letter-spacing:.02em}
+.wl-av{padding:0;width:38px;height:38px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;letter-spacing:.02em}
 .wl-info{min-width:0}
 .wl-name{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wl-name mark,.wl-path mark{background:color-mix(in srgb,var(--warn) 30%,transparent);color:inherit;border-radius:2px}

@@ -10,11 +10,12 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const I18N = require('../i18n/i18n.js'); const __ = I18N.t;
+const killer = require('./agentsshstop');
 
 const MAX_TEXT = 100 * 1024; // characters of tool output sent back
 const toml = s => JSON.stringify(String(s));
 
-module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocker, getThemes, getRuntimes, enabled, sessionInfo, notify, notifyTab, winFor, onAccessChanged, version, openDbSync }) {
+module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocker, getThemes, getRuntimes, enabled, sessionInfo, notify, notifyTab, winFor, onAccessChanged, getSshWatch, version, openDbSync, getHttp }) {
   const token = crypto.randomBytes(18).toString('hex');
   const DIR = path.join(DATA, 'mcp');
   let port = 0;
@@ -177,25 +178,39 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
     return { pw, session: r.checked, all: !!r.checks[0], auto: !!r.checks[1] };
   }
   // run a command; with sudo (asked for, or a command that starts with "sudo ") as root
-  async function sshRun(ptyId, h, cmd, a) {
+  // every run is shown live in the SSH view (agentsshwatch.js); `show`: what to display instead of the raw command
+  async function sshRun(ptyId, h, cmd, a, show) {
+    const run = getSshWatch().begin({ host: h, info: sessionInfo(ptyId), cmd: show || cmd, sudo: !!a.sudo || /^\s*sudo\s/.test(cmd) });
+    try {
+      const r = await sshRunIn(run, ptyId, h, cmd, a);
+      run.end({ code: r.code });
+      return r;
+    } catch (e) { run.end({ error: (e && e.message) || e }); throw e; }
+  }
+  async function sshRunIn(run, ptyId, h, cmd, a) {
     const SSH = getSsh(), timeout = secs(a.timeout_sec, 120) * 1000;
     let body = cmd, sudo = !!a.sudo;
     const m = /^\s*sudo\s+(?:-[a-zA-Z]+\s+)*/.exec(cmd);
     if (m && !/^\s*sudo\s+-[a-zA-Z]*[ul]/.test(cmd)) { sudo = true; body = cmd.slice(m[0].length); } // "sudo -u x …" stays as written
     if (!sudo) {
-      const r = await SSH.agentExec(h.id, cmd, { stdin: a.stdin, timeout });
+      const r = await SSH.agentExec(h.id, cmd, { stdin: a.stdin, timeout, onData: run.out, onStart: run.onStop, kill: killer(SSH.agentExec, h.id) });
       if (r.code !== 0 && /\bsudo\b/.test(cmd) && NEEDS_PW.test(r.stderr)) r.stderr += '\n' + __('[VoxStorm] Bu komut sudo parolası istiyor. Komutu sudo: true ile (ya da “sudo …” ile başlayarak) yeniden gönder; VoxStorm parolayı kullanıcıdan ister.');
       return r;
     }
     const wrapped = `-- sh -c ${shq(body)}`;
-    const r1 = await SSH.agentExec(h.id, `sudo -n ${wrapped}`, { stdin: a.stdin, timeout });
+    const r1 = await SSH.agentExec(h.id, `sudo -n ${wrapped}`, {
+      stdin: a.stdin, timeout, onStart: run.onStop, kill: killer(SSH.agentExec, h.id, 'sudo -n -- '),
+      onData: (err, d) => { if (!(err && NEEDS_PW.test(d.toString('utf8')))) run.out(err, d); }, // "password required" only leads to the question below
+    });
     if (!(r1.code !== 0 && NEEDS_PW.test(r1.stderr))) return r1; // passwordless sudo (or a real result)
     const k = ptyId + '|' + h.id;
     let error = '', failed = null, r2 = null;
     for (let i = 0; i < 4; i++) {
+      run.status('wait');
       const s = await sudoPassword(ptyId, h, body, { error, failed });
+      run.status('run');
       if (s == null) throw new Error(__('Kullanıcı sudo ile çalıştırmaya izin vermedi.'));
-      r2 = await SSH.agentExec(h.id, `sudo -S -p '' ${wrapped}`, { stdin: s.pw + '\n' + (a.stdin || ''), timeout });
+      r2 = await SSH.agentExec(h.id, `sudo -S -p '' ${wrapped}`, { stdin: s.pw + '\n' + (a.stdin || ''), timeout, onData: run.out, onStart: run.onStop, kill: killer(SSH.agentExec, h.id, "sudo -S -p '' -- ", s.pw + '\n') });
       if (r2.code !== 0 && BAD_PW.test(r2.stderr)) {
         // wrong: forget it for the session and ask again, saying so
         sudoPw.delete(k);
@@ -294,7 +309,7 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
     return x;
   }
   // workspace tools: IDE, git, questions, terminals, Docker, plugins (agenttools.js)
-  const WT = require('./agenttools')({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getRuntimes, getSsh, getDb, find, authorize, askOnce, confirmKind, clip });
+  const WT = require('./agenttools')({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getRuntimes, getSsh, getSshWatch, getDb, find, authorize, askOnce, confirmKind, clip });
   // FTP / FTPS / SFTP deployment servers of the IDE (agentftp.js)
   const FT = require('./agentftp')({ getFtp, authorize, sessionInfo, showBox, confirmKind, clip, MAX_TEXT });
   // database backup / restore (agentdbbackup.js, dbbackup.js)
@@ -318,6 +333,9 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
   // query history and saved queries (agentdbqueries.js, dbhistory.js)
   const QH = require('./agentdbqueries')({ getDb, find, authorize, sessionInfo, dbQuery, clip, MAX_TEXT });
 
+  // the HTTP client: saved requests, sending, variables (agenthttp.js, httpclient.js)
+  const HT = require('./agenthttp')({ getHttp, askOnce, sessionInfo, winFor, clip, MAX_TEXT });
+
   async function callTool(name, a, ptyId) {
     a = a || {};
     if (WT.has(name)) {
@@ -329,6 +347,7 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
     if (BK.has(name)) return BK.call(name, a, ptyId);
     if (LG.has(name)) return LG.call(name, a, ptyId);
     if (QH.has(name)) return QH.call(name, a, ptyId);
+    if (HT.has(name)) return HT.call(name, a, ptyId);
     if (name === 'list_connections') {
       const ssh = getSsh().agentList(), db = getDb().agentList();
       const note = c => (c.aiAccess === 'allow' ? __('izinli') : __('ilk kullanımda sorulur'));
@@ -344,7 +363,7 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
       if (!cmd.trim()) throw new Error(__('Komut boş.'));
       if (!(await authorize('ssh', h, ptyId, cmd))) throw new Error(__('Kullanıcı “{name}” sunucusunun kullanılmasına izin vermedi.', { name: h.name }));
       const r = await sshRun(ptyId, h, cmd, a);
-      const parts = [r.code === -2 ? __('Zaman aşımı: komut durduruldu.') : __('Çıkış kodu: {code}', { code: r.code })];
+      const parts = [r.code === -2 ? __('Zaman aşımı: komut durduruldu.') : r.code === -3 ? __('Kullanıcı bu komutu VoxStorm’dan durdurdu.') : __('Çıkış kodu: {code}', { code: r.code })];
       if (r.stdout) parts.push('--- stdout ---\n' + clip(r.stdout, MAX_TEXT) + (r.cut ? '\n' + __('… (çıktı kısaltıldı)') : ''));
       if (r.stderr) parts.push('--- stderr ---\n' + clip(r.stderr, MAX_TEXT / 4));
       if (!r.stdout && !r.stderr) parts.push(__('(çıktı yok)'));
@@ -386,7 +405,8 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
   const INSTRUCTIONS = () => __('Bu oturum VoxStorm’un içinde çalışıyor ve VoxStorm’u kullanabilirsin: dosyaları kullanıcının önünde IDE’de aç ya da işaretle (show_file, highlight_lines), kullanıcının açık dosyasını ve seçimini oku (get_editor_state), değişiklikleri git penceresinde göster ve onay iste (show_diff), soru sor (ask_user), iş bitince bildirim gönder (notify_user), görünür terminalde komut çalıştır ve terminalleri oku (run_in_terminal, read_terminal), diğer oturumlarla haberleş (send_to_session), Docker konteynerlerine bak (docker_*), eklenti araçlarını kullan (list_plugin_tools), VoxStorm’un arayüz temasını tasarla (get_theme, save_theme). Kullanıcıya bir şey göstermek ya da sormak gerektiğinde terminal metni yerine bu araçları tercih et. VoxStorm’da kayıtlı SSH sunucuları, veritabanı bağlantıları ve FTP / SFTP deployment sunucuları (ftp_*, deploy_upload): Önce list_connections ile hangi bağlantıların olduğuna bak. Bağlantı adresi ve parolası sana verilmez; komutu ya da sorguyu VoxStorm çalıştırır ve çıktıyı döndürür. Bir bağlantıyı ilk kullanışta kullanıcıya VoxStorm’da onay sorulur.')
     // runtimes (runtimes.js): a separate sentence, so the text above keeps its translations
     + ' ' + __('PHP ya da Python gerektiğinde (php -l, betik çalıştırma) makinede aramak yerine önce list_runtimes’a bak: VoxStorm’un kendi taşınabilir sürümleri ve yolları orada; yoksa install_runtime ile kurmayı önerebilirsin (kullanıcıya sorulur). Bir PHP / Python sayfasını ya da betiğini kullanıcıya çalıştırıp göstermek için serve_script kullan.')
-    + ' ' + __('Bir HTML dosyasını kullanıcıya IDE’de sayfa olarak göstermek için show_file’ı preview: true ile çağır. İki veritabanının şemasını (tablolar, görünümler, rutinler) karşılaştırıp eşitleme script’i almak için db_schema_compare kullan; open_window: true sonucu kullanıcıya ayrı karşılaştırma penceresinde açar.');
+    + ' ' + __('Bir HTML dosyasını kullanıcıya IDE’de sayfa olarak göstermek için show_file’ı preview: true ile çağır. İki veritabanının şemasını (tablolar, görünümler, rutinler) karşılaştırıp eşitleme script’i almak için db_schema_compare kullan; open_window: true sonucu kullanıcıya ayrı karşılaştırma penceresinde açar.')
+    + ' ' + __('HTTP / API istekleri için (kullanıcının kayıtlı istekleri ve ortam değişkenleri, API denemeleri) http_list ve http_send kullan; işe yarayan istekleri http_save_request ile kullanıcının API moduna kaydedebilirsin.');
   async function rpc(msg, ptyId) {
     const { id, method, params } = msg || {};
     const ok = result => ({ jsonrpc: '2.0', id, result });
@@ -401,7 +421,7 @@ module.exports = function setupAgentLink({ DATA, getSsh, getDb, getFtp, getDocke
       });
     }
     if (method === 'ping') return ok({});
-    if (method === 'tools/list') return ok({ tools: enabled() ? [...WT.tools(true), ...TOOLS(), ...FT.tools(), ...BK.tools(), ...QH.tools(), ...LG.tools()] : WT.tools(false) });
+    if (method === 'tools/list') return ok({ tools: enabled() ? [...WT.tools(true), ...TOOLS(), ...FT.tools(), ...BK.tools(), ...QH.tools(), ...LG.tools(), ...HT.tools()] : WT.tools(false) });
     if (method === 'resources/list') return ok({ resources: [] });
     if (method === 'prompts/list') return ok({ prompts: [] });
     if (method === 'tools/call') {

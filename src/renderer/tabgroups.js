@@ -1,5 +1,5 @@
 'use strict';
-/* Tab groups for the AI mode tab bar (#tabs), like Chrome / VS Code tab groups.
+/* Tab groups for the session tab bars (AI mode: #tabs, IDE mode's panel: #ptabs), like Chrome / VS Code tab groups.
    Claude sessions and shells from one or more projects go into a named, coloured group.
    S.groups = [{ id, name, color, collapsed }], each tab carries tab.group (id or null).
    Groups are saved with the open tabs (config.tabGroups next to config.lastTabs) and come
@@ -161,19 +161,20 @@ function chipHTML(g, members) {
 function decorateTab(html, t) {
   return html.replace('<div class="tab ', `<div draggable="true" data-dragtab="${t.id}" class="tab ${S.tsel.has(t.id) ? 'tsel ' : ''}${t.group ? 'in-group ' : ''}`);
 }
-function tabStripHTML(tabHTML) {
+// list: the tabs of the bar (IDE mode: only the selected project's); a group shows its members in the list
+function tabStripHTML(tabHTML, list = S.tabs) {
   tgPrune();
   // a tab that becomes active (Ctrl+Tab, sidebar, notification) opens its group
   const act = tabById(S.active), ag = act && groupById(act.group);
   if (ag && ag.collapsed) ag.collapsed = false;
   const seen = new Set();
   let out = '';
-  for (const t of S.tabs) {
+  for (const t of list) {
     const g = groupById(t.group);
     if (!g) { out += decorateTab(tabHTML(t), t); continue; }
     if (seen.has(g.id)) continue;
     seen.add(g.id);
-    const members = groupTabs(g.id);
+    const members = groupTabs(g.id).filter(t => list.includes(t));
     out += `<div class="tgroup${g.collapsed ? ' collapsed' : ''}" role="group" aria-label="${esc(g.name)}" style="--g:${tgColor(g.color)}">`
       + chipHTML(g, members) + (g.collapsed ? '' : members.map(m => decorateTab(tabHTML(m), m)).join('')) + '</div>';
   }
@@ -284,7 +285,7 @@ function tgMenuAction(b) {
 
 /* ---------- drag and drop: onto a group chip joins it, onto a tab moves next to it ---------- */
 const DRAG = { ids: null };
-function clearDropMarks() { $$('#tabs .drop-before,#tabs .drop-after,#tabs .drop-in').forEach(x => x.classList.remove('drop-before', 'drop-after', 'drop-in')); }
+function clearDropMarks() { $$('.sess-tabs .drop-before,.sess-tabs .drop-after,.sess-tabs .drop-in').forEach(x => x.classList.remove('drop-before', 'drop-after', 'drop-in')); }
 function dropTarget(e) {
   const chip = e.target.closest('[data-tgroup]');
   if (chip) return { chip, gid: chip.dataset.tgroup };
@@ -303,8 +304,7 @@ function moveTabs(ids, targetId, after) {
 }
 
 /* ---------- events ---------- */
-(() => {
-  const bar = $('#tabs');
+for (const bar of [$('#tabs'), $('#ptabs')]) {
   // Ctrl+click picks several tabs; a plain click clears the pick. Runs before app.js's click handler.
   bar.addEventListener('click', e => {
     const chip = e.target.closest('[data-tgroup]');
@@ -327,8 +327,6 @@ function moveTabs(ids, targetId, after) {
     e.stopPropagation(); // replaces the plain "rename" prompt app.js shows for other session lists
     openTabMenu(e, b.dataset.tab);
   });
-  $('#ideMenu').addEventListener('click', e => { const b = e.target.closest('[data-tgm]'); if (b) { e.stopPropagation(); tgMenuAction(b); } });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.tsel.size) { S.tsel.clear(); renderTabs(); } });
 
   bar.addEventListener('dragstart', e => {
     const el = e.target.closest && e.target.closest('[data-dragtab]');
@@ -365,7 +363,11 @@ function moveTabs(ids, targetId, after) {
       tgChanged();
     }
   });
-  bar.addEventListener('dragend', () => { DRAG.ids = null; clearDropMarks(); $$('#tabs .dragging').forEach(x => x.classList.remove('dragging')); });
+  bar.addEventListener('dragend', () => { DRAG.ids = null; clearDropMarks(); $$('.sess-tabs .dragging').forEach(x => x.classList.remove('dragging')); });
+}
+(() => {
+  $('#ideMenu').addEventListener('click', e => { const b = e.target.closest('[data-tgm]'); if (b) { e.stopPropagation(); tgMenuAction(b); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.tsel.size) { S.tsel.clear(); renderTabs(); } });
 
   SHORTCUTS.push({
     group: __('Terminaller'), keys: 'Ctrl+Shift+L', label: __('Seçili sekmeleri (ya da açık olanı) yeni gruba al (AI modu)'),

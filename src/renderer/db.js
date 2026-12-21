@@ -71,12 +71,12 @@
   function saveState() {
     clearTimeout(stateTimer);
     stateTimer = setTimeout(() => {
-      const tabs = D.tabs.map(t => ({ id: t.id, title: t.title, connId: t.connId, db: t.db, sql: t.doc ? t.doc.getValue() : t.sql, savedId: t.savedId || '', page: t.page || null }));
+      const tabs = D.tabs.filter(t => t.kind !== 'design' || t.obj.name).map(t => ({ id: t.id, kind: t.kind === 'sql' ? undefined : t.kind, obj: t.obj || undefined, title: t.title, connId: t.connId, db: t.db, sql: t.doc ? t.doc.getValue() : t.sql, savedId: t.savedId || '', page: t.page || null }));
       api.invoke('db:setState', { tabs, active: D.active, side: D.side, ui: D.ui }).catch(() => {});
     }, 600);
   }
 
-  /* dialogs and menus live outside #dbView, so the IDE's DB panel can use them while DB mode is hidden */
+  /* dialogs and menus live outside #dbView, so the FTP panel of the IDE can use them while DB mode is hidden */
   function layer(id) {
     let el = document.getElementById(id);
     if (!el) {
@@ -94,14 +94,10 @@
     view.innerHTML = `
       <aside class="db-side" id="dbSide" aria-label="${esc(__('Veritabanı gezgini'))}">
         <div class="db-side-h">
-          <div class="db-seg" role="tablist">
-            <button data-side="tree" role="tab" title="${esc(__('Bağlantılar ve nesneler'))}"><i class="fa-solid fa-sitemap"></i>${esc(__('Gezgin'))}</button>
-            <button data-side="history" role="tab" title="${esc(__('Çalıştırılan sorgular'))}"><i class="fa-solid fa-clock-rotate-left"></i>${esc(__('Geçmiş'))}</button>
-            <button data-side="saved" role="tab" title="${esc(__('Kayıtlı sorgular'))}"><i class="fa-regular fa-bookmark"></i>${esc(__('Kayıtlı'))}</button>
-          </div>
-          <button class="db-ib" data-act="importConns" title="${esc(__('Projelerden içe aktar (.env, VNL config_definitions.php)'))}" aria-label="${esc(__('Projelerden içe aktar'))}"><i class="fa-solid fa-file-import"></i></button>
-          <button class="db-ib" data-act="schemaCmp" title="${esc(__('Şema karşılaştır ve senkronize et'))}" aria-label="${esc(__('Şema karşılaştır'))}"><i class="fa-solid fa-code-compare"></i></button>
-          <button class="db-ib" data-act="newConn" title="${esc(__('Yeni bağlantı'))}" aria-label="${esc(__('Yeni bağlantı'))}"><i class="fa-solid fa-plus"></i></button>
+          <button class="db-sview" data-act="sideMenu" aria-haspopup="menu" title="${esc(__('Görünüm: gezgin, geçmiş, kayıtlı sorgular'))}"><i class="fa-solid fa-sitemap"></i><span></span><i class="fa-solid fa-chevron-down db-sv-c"></i></button>
+          <span class="db-grow"></span>
+          <button class="db-addc" data-act="newConn" title="${esc(__('Yeni bağlantı'))} (Ctrl+Alt+N)" aria-label="${esc(__('Yeni bağlantı'))}"><i class="fa-solid fa-plus"></i><span>${esc(__('Bağlantı'))}</span></button>
+          <button class="db-ib" data-act="sideMore" aria-haspopup="menu" title="${esc(__('Diğer işlemler'))}" aria-label="${esc(__('Diğer işlemler'))}"><i class="fa-solid fa-ellipsis"></i></button>
         </div>
         <div class="db-search"><i class="fa-solid fa-magnifying-glass"></i><input id="dbFilter" placeholder="${esc(__('Ara…'))}" spellcheck="false" autocomplete="off" aria-label="${esc(__('Ara'))}"><button class="db-ib sm" data-act="clearFilter" title="${esc(__('Temizle'))}" hidden><i class="fa-solid fa-xmark"></i></button></div>
         <div class="db-list" id="dbTree" tabindex="0"></div>
@@ -110,6 +106,8 @@
       </aside>
       <div class="db-split-v" data-drag="side" title="${esc(__('Sürükleyerek genişlet'))}"></div>
       <main class="db-main">
+        <div class="db-hello db-start" id="dbStart"><i class="fa-solid fa-database"></i><b>${esc(__('Henüz bağlantı yok'))}</b><span>${esc(__('MSSQL, PostgreSQL, MySQL ya da MariaDB sunucusu ekle.'))}</span>
+          <div><button class="btn primary" data-act="newConn"><i class="fa-solid fa-plus"></i> ${esc(__('Bağlantı ekle'))}</button><button class="btn" data-act="importConns"><i class="fa-solid fa-file-import"></i> ${esc(__('Projelerden içe aktar…'))}</button></div></div>
         <div class="db-tabs" id="dbTabs" role="tablist"></div>
         <div class="db-bar" id="dbBar">
           <span class="db-cdot" id="dbBarDot"></span>
@@ -119,6 +117,8 @@
           <button class="db-tb" data-act="runStmt" title="${esc(__('İmlecin bulunduğu deyimi çalıştır (Ctrl+Shift+Enter)'))}"><i class="fa-solid fa-i-cursor"></i>${esc(__('Deyim'))}</button>
           <button class="db-tb danger" data-act="cancel" title="${esc(__('Sorguyu iptal et (Shift+F5)'))}" hidden><i class="fa-solid fa-stop"></i>${esc(__('İptal'))}</button>
           <span class="db-ro" id="dbRo" hidden title="${esc(__('Bu bağlantıda yazma ifadeleri engellenir'))}"><i class="fa-solid fa-lock"></i>${esc(__('Salt okunur'))}</span>
+          <button class="db-tb" data-act="plan" title="${esc(__('Yürütme planı: sorgu çalıştırılmaz (Ctrl+L)'))}"><i class="fa-solid fa-diagram-project"></i>${esc(__('Plan'))}</button>
+          <button class="db-tb" data-act="format" title="${esc(__('SQL’i biçimlendir (Shift+Alt+F)'))}" aria-label="${esc(__('SQL’i biçimlendir'))}"><i class="fa-solid fa-align-left"></i></button>
           <span class="db-grow"></span>
           <button class="db-tb" data-act="backup" title="${esc(__('Bu veritabanının yedeğini al'))}" aria-label="${esc(__('Yedek al'))}"><i class="fa-solid fa-download"></i></button>
           <button class="db-tb" data-act="saveQuery" title="${esc(__('Sorguyu kaydet (Ctrl+S)'))}"><i class="fa-regular fa-bookmark"></i>${esc(__('Kaydet'))}</button>
@@ -130,6 +130,7 @@
           <div class="db-rtabs" id="dbRTabs" role="tablist"></div>
           <div class="db-rbody" id="dbRBody"></div>
         </section>
+        <div class="db-panes" id="dbPanes"></div>
         <div class="db-status" id="dbStatus"></div>
       </main>`;
     layer('dbModal'); layer('dbCtx');
@@ -149,6 +150,12 @@
     });
     cm.on('changes', () => { const t = cur(); if (t && t.page && !t.pageEdited) { t.pageEdited = true; } saveState(); });
     cm.on('cursorActivity', () => renderStatus());
+    // suggestions while typing: names and keywords, not inside strings, comments or numbers
+    cm.on('inputRead', (c, ch) => {
+      if (c.state.completionActive || ch.text.length > 1 || !/^[\w.]$/.test(ch.text[0])) return;
+      if (/string|comment|number/.test((c.getTokenAt(c.getCursor()).type || '').replace('string-2', ''))) return;
+      hint(true);
+    });
     bind();
     loadHintAddon();
     D.built = true;
@@ -171,16 +178,25 @@
     s1.onload = () => { const s2 = document.createElement('script'); s2.src = base + 'sql-hint.js'; s2.onload = () => { hintReady = true; }; document.head.appendChild(s2); };
     document.head.appendChild(s1);
   }
-  async function hint() {
+  async function hint(typing) {
     if (!hintReady || !cm.showHint) return;
     const t = cur(); const c = t && conn(t.connId);
+    const at = cm.getCursor();
     let tables = {};
     if (c && t.db && D.live[c.id] && D.live[c.id].status === 'ok') {
       const k = c.id + '|' + t.db;
       if (!D.hints[k]) { const r = await inv('db:explore', c.id, 'hint', { db: t.db }); D.hints[k] = r.items || {}; }
       tables = D.hints[k];
+      const now = cm.getCursor();
+      if (typing && (cur() !== t || now.line !== at.line || now.ch !== at.ch)) return;
     }
-    cm.showHint({ hint: CodeMirror.hint.sql, completeSingle: false, tables });
+    // the word already typed in full needs no list: Enter stays a new line
+    const list = (ed, o) => {
+      const r = CodeMirror.hint.sql(ed, o); if (!r || !r.list.length) return null;
+      const word = ed.getRange(r.from, r.to).toLowerCase();
+      return typing && r.list.some(x => (typeof x === 'string' ? x : x.text).toLowerCase() === word) ? null : r;
+    };
+    cm.showHint({ hint: list, completeSingle: false, tables, closeCharacters: /[\s()[\]{};>,=*]/ });
   }
 
   /* ---------------- data loading ---------------- */
@@ -196,7 +212,7 @@
     if (st) {
       D.side = st.side || 'tree';
       Object.assign(D.ui, st.ui || {});
-      for (const x of st.tabs || []) addTab({ ...x, silent: true });
+      for (const x of st.tabs || []) if (!x.kind || (panes()[x.kind] && x.obj)) addTab({ ...x, silent: true });
       if (st.active && D.tabs.some(t => t.id === st.active)) D.active = st.active;
     }
     if (!D.tabs.length) addTab({ silent: true, connId: D.conns[0] ? D.conns[0].id : '' });
@@ -209,7 +225,8 @@
     const t = {
       id: o.id || uid(), title: o.title || __('Sorgu {n}', { n: D.tabs.length + 1 }), connId: c ? c.id : '', db: o.db || (c && c.database) || '',
       sql: o.sql || '', savedId: o.savedId || '', page: o.page || null,
-      results: [], messages: [], view: 0, running: false, ms: null,
+      results: [], messages: [], view: 0, running: false, ms: null, plan: null,
+      kind: o.kind || 'sql', obj: o.obj || null, el: null,
     };
     t.doc = CodeMirror.Doc(t.sql, c ? CM_MODE[c.type] : 'text/x-sql');
     t.doc.on('change', () => { t.dirty = true; });
@@ -217,18 +234,62 @@
     if (!o.silent) { activateTab(t.id); saveState(); }
     return t;
   }
+  // other tab kinds (data, design, activity, er): dbdata.js, dbdesign.js, dbactivity.js, dber.js register here
+  const panes = () => window.dbPanes || {};
   function activateTab(id) {
     const t = D.tabs.find(x => x.id === id); if (!t) return;
-    D.active = id;
+    const was = D.shown;
+    D.active = id; D.shown = t;
+    const isPane = t.kind !== 'sql';
+    view.querySelector('.db-main').classList.toggle('pane', isPane);
+    if (was && was !== t && was.kind !== 'sql' && panes()[was.kind].hide) panes()[was.kind].hide(was);
+    const box = document.getElementById('dbPanes');
+    for (const el of box.children) el.hidden = el !== t.el;
+    if (isPane) {
+      const first = !t.el;
+      if (first) { t.el = document.createElement('div'); t.el.className = 'db-pane db-p-' + t.kind; box.appendChild(t.el); }
+      renderTabs(); renderStatus(); saveState();
+      panes()[t.kind][first ? 'open' : 'show'](t);
+      return;
+    }
     if (cm && cm.getDoc() !== t.doc) cm.swapDoc(t.doc);
     renderTabs(); renderBar(); renderResults(); renderStatus();
     saveState();
     requestAnimationFrame(() => { cm.refresh(); cm.focus(); });
   }
+  // obj: { schema, name, nk (tables / views) }; the same object is not opened twice
+  function openPane(kind, connId, db, obj, title, extra) {
+    const same = obj.name !== '' && D.tabs.find(t => t.kind === kind && t.connId === connId && t.db === (db || '') && t.obj.name === obj.name && t.obj.schema === obj.schema);
+    if (same) { Object.assign(same, extra || {}); activateTab(same.id); if (extra && panes()[kind].reopen) panes()[kind].reopen(same); return same; }
+    const t = addTab({ kind, connId, db, obj, title, silent: true });
+    t.db = db || '';
+    Object.assign(t, extra || {});
+    activateTab(t.id);
+    return t;
+  }
+  // a server call for a pane: connects (and asks the password) when needed
+  async function paneCall(t, ch, ...a) {
+    let r = await inv(ch, ...a);
+    if (r && r.needPassword) { if (!(await connect(t.connId))) return { error: __('Bağlantı kurulamadı.') }; r = await inv(ch, ...a); }
+    if (r && !r.error && (!D.live[t.connId] || !['ok', 'connecting'].includes(D.live[t.connId].status))) connect(t.connId, true);
+    return r || { error: __('Hata') };
+  }
+  // the list of tables or a table changed: forget what was read and read the open nodes again
+  function objectsChanged(connId, db) {
+    const mine = k => { const p = k.split(':'); return p[0] !== 'c' && p[1] === connId && (!db || dec(p[2]) === db); };
+    for (const k of Object.keys(D.kids)) if (mine(k)) delete D.kids[k];
+    for (const k of Object.keys(D.hints)) if (k.startsWith(connId + '|')) delete D.hints[k];
+    for (const k of [...D.open]) if (mine(k)) loadKids(k);
+    renderTree();
+  }
   async function closeTab(id) {
     const t = D.tabs.find(x => x.id === id); if (!t) return;
+    if (t.kind !== 'sql' && t.el && panes()[t.kind].dirty && panes()[t.kind].dirty(t)) {
+      if (!(await uiConfirm({ message: __('Kaydedilmemiş değişiklikler var. Sekme kapanırsa kaybolur.'), title: t.title, ok: __('Kaydetmeden kapat'), danger: true }))) return;
+      if (!D.tabs.includes(t)) return;
+    }
     if (t.running) await inv('db:cancel', t.id);
-    inv('db:closeTab', t.id);
+    if (t.kind === 'sql') inv('db:closeTab', t.id); else { if (panes()[t.kind].close) panes()[t.kind].close(t); if (t.el) t.el.remove(); }
     const i = D.tabs.indexOf(t);
     D.tabs.splice(i, 1);
     if (!D.tabs.length) addTab({ silent: true, connId: t.connId, db: t.db });
@@ -241,6 +302,7 @@
   }
   function setTabConn(t, connId, db) {
     const c = conn(connId);
+    t.plan = null;
     t.connId = c ? c.id : '';
     t.db = db != null ? db : (c && c.database) || '';
     // CodeMirror reads doc.modeOption when a document is swapped in
@@ -252,7 +314,7 @@
   // a tab for a quick look: reuse the current one when it is empty and on the same connection
   function tabFor(connId, db, title) {
     const t = cur();
-    if (t && !t.running && !t.doc.getValue().trim() && (!t.connId || t.connId === connId)) { t.title = title || t.title; setTabConn(t, connId, db); return t; }
+    if (t && t.kind === 'sql' && !t.running && !t.doc.getValue().trim() && (!t.connId || t.connId === connId)) { t.title = title || t.title; setTabConn(t, connId, db); return t; }
     const n = addTab({ connId, db, title, silent: true });
     activateTab(n.id);
     return n;
@@ -260,6 +322,18 @@
 
   /* ---------------- connections ---------------- */
   function renderConn() { renderTree(); renderBar(); renderStatus(); }
+  // the first time a server opens in the tree, its default database and that one's tables are open too
+  const seenServers = new Set();
+  function openDefault(id) {
+    const c = conn(id), live = D.live[id];
+    if (!c || !live || live.status !== 'ok' || seenServers.has(id)) return;
+    seenServers.add(id);
+    if (!c.database || !(live.dbs || []).some(x => x.name === c.database)) return;
+    const at = `${id}:${enc(c.database)}`, sch = isMy(c.type) ? '' : c.type === 'pg' ? 'public' : 'dbo';
+    D.open.add('d:' + at);
+    if (sch) { D.open.add(`s:${at}:${sch}`); loadKids('d:' + at); }
+    D.open.add(`k:${at}:${sch}:tables`); loadKids(`k:${at}:${sch}:tables`);
+  }
   async function connect(id, quiet, password) {
     const c = conn(id); if (!c) return false;
     D.live[id] = Object.assign(D.live[id] || {}, { status: 'connecting', error: '' });
@@ -279,7 +353,7 @@
     }
     D.live[id] = { status: 'ok', version: r.version, dbs: r.databases || [] };
     D.kids['c:' + id] = { items: r.databases || [] };
-    if (!quiet) D.open.add('c:' + id);
+    if (!quiet) { D.open.add('c:' + id); openDefault(id); }
     if (password !== undefined) await loadConns(); // "hasPassword" may have changed
     renderConn();
     return true;
@@ -295,7 +369,12 @@
   }
 
   /* ---------------- object explorer ---------------- */
-  // keys: c:id  d:id:db  s:id:db:schema  k:id:db:schema:kind  o:id:db:schema:kind:name
+  // keys: c:id  d:id:db  s:id:db:schema  k:id:db:schema:kind  o:id:db:schema:kind:name  o:…:name:column
+  // a table's folders: g:id:db:schema:kind:name:cols|keys|idx|trg, their items x:…:folder:item
+  const FOLDERS = [['cols', __('Sütunlar'), 'fa-table-columns'], ['keys', __('Anahtarlar'), 'fa-key'], ['idx', __('İndeksler'), 'fa-bolt'], ['trg', __('Tetikleyiciler'), 'fa-wand-sparkles']];
+  const tableKey = key => 'o:' + key.split(':').slice(1, 6).join(':');
+  const folderOf = key => key.split(':')[6];
+  const kidsOf = key => (key.startsWith('g:') && folderOf(key) === 'cols' ? D.kids[tableKey(key)] : D.kids[key]);
   const enc = s => encodeURIComponent(s == null ? '' : s);
   const dec = s => decodeURIComponent(s || '');
   function parseKey(key) {
@@ -309,12 +388,15 @@
       return D.kids[key];
     }
     if (n.t === 's') return { items: KINDS.map(([k, l]) => ({ key: `k:${n.id}:${enc(n.db)}:${enc(n.schema)}:${k}`, label: l, kind: k })) };
-    return D.kids[key];
+    if (n.t === 'o' && n.kind === 'tables') return { items: FOLDERS.map(([k, l, icon]) => ({ key: `g:${key.slice(2)}:${k}`, label: l, icon })) };
+    return kidsOf(key);
   }
   async function loadKids(key, force) {
     const n = parseKey(key), c = conn(n.id); if (!c) return;
     if (n.t === 'c') { if (force || !D.live[n.id] || D.live[n.id].status !== 'ok') { if (force) { const r = await inv('db:explore', n.id, 'databases'); if (!r.error && !r.needPassword) { D.kids[key] = { items: r.items }; D.live[n.id].dbs = r.items; } renderTree(); return; } await connect(n.id); } return; }
-    if ((n.t === 'd' && isMy(c.type)) || n.t === 's') return;
+    if ((n.t === 'd' && isMy(c.type)) || n.t === 's' || n.t === 'x') return;
+    if (n.t === 'g' && folderOf(key) === 'cols') return loadKids(tableKey(key), force);
+    if (n.t === 'g') return loadParts(key, force);
     if (D.kids[key] && !force && !D.kids[key].error) return;
     D.kids[key] = { loading: true }; renderTree();
     let r;
@@ -325,9 +407,33 @@
     D.kids[key] = r && !r.error ? { items: r.items || [] } : { error: (r && r.error) || __('Yüklenemedi') };
     renderTree();
   }
+  // keys, indexes and triggers of a table come together
+  async function loadParts(key, force) {
+    const n = parseKey(key), pre = 'g:' + tableKey(key).slice(2) + ':';
+    if (D.kids[key] && !force && !D.kids[key].error) return;
+    const all = v => { for (const f of ['keys', 'idx', 'trg']) D.kids[pre + f] = v; };
+    all({ loading: true }); renderTree();
+    const r = await paneCall({ connId: n.id }, 'db:table', n.id, { db: n.db, schema: n.schema, table: n.name });
+    if (r.error || !r.info) all({ error: r.error || __('Yüklenemedi') });
+    else {
+      const i = r.info, meta = x => [x.cols.join(', '), x.unique ? __('tekil') : '', x.special].filter(Boolean).join(' · ');
+      D.kids[pre + 'keys'] = { items: [
+        ...(i.pk.length ? [{ name: i.pkName, meta: i.pk.join(', '), icon: 'fa-key', pk: true }] : []),
+        ...i.indexes.filter(x => x.constraint).map(x => ({ name: x.name, meta: meta(x), icon: 'fa-fingerprint' })),
+        ...i.fks.map(f => ({ name: f.name, meta: `${f.cols.join(', ')} → ${f.refTable}(${f.refCols.join(', ')})`, icon: 'fa-link' })),
+        ...i.checks.map(x => ({ name: x.name, meta: x.def, icon: 'fa-check' }))] };
+      D.kids[pre + 'idx'] = { items: i.indexes.map(x => ({ name: x.name, meta: meta(x), icon: 'fa-bolt' })) };
+      D.kids[pre + 'trg'] = { items: i.triggers.map(x => ({ name: x.name, meta: x.when, icon: 'fa-wand-sparkles', def: x.def })) };
+    }
+    renderTree();
+  }
+  const seenTables = new Set();
   async function toggle(key, force) {
     if (D.open.has(key) && !force) { D.open.delete(key); renderTree(); return; }
     D.open.add(key);
+    if (key.startsWith('c:')) openDefault(key.slice(2));
+    // the first time a table opens its columns are open too
+    if (key.startsWith('o:') && parseKey(key).kind === 'tables' && !seenTables.has(key)) { seenTables.add(key); D.open.add('g:' + key.slice(2) + ':cols'); }
     renderTree();
     await loadKids(key, force);
   }
@@ -343,21 +449,24 @@
       else if (n.t === 'd' && !isMy(c.type)) { ck = `s:${n.id}:${enc(n.db)}:${enc(it.name)}`; icon = 'fa-folder'; if (it.empty) extra = ' sys'; }
       else if (n.t === 'd' || n.t === 's') { ck = it.key; icon = KINDS.find(x => x[0] === it.kind)[2]; extra = ' cat'; }
       else if (n.t === 'k') { ck = `o:${n.id}:${enc(n.db)}:${enc(n.schema)}:${n.kind}:${enc(it.name)}`; icon = KINDS.find(x => x[0] === n.kind)[2]; leaf = n.kind === 'procs' || n.kind === 'funcs'; if (it.sub === 'materialized') meta = __('mat.'); }
-      else if (n.t === 'o') { ck = key + ':' + enc(it.name); icon = it.pk ? 'fa-key' : 'fa-minus'; meta = it.type + (it.nullable ? '' : ' · NOT NULL'); leaf = true; extra = it.pk ? ' db-pk' : ' db-colnode'; }
+      else if (n.t === 'o' && n.kind === 'tables') { ck = it.key; icon = it.icon; extra = ' cat'; }
+      else if (n.t === 'g' && folderOf(key) !== 'cols') { ck = 'x:' + key.slice(2) + ':' + enc(it.name); icon = it.icon; meta = it.meta; leaf = true; if (it.pk) extra = ' db-pk'; }
+      else if (n.t === 'o' || n.t === 'g') { ck = (n.t === 'g' ? tableKey(key) : key) + ':' + enc(it.name); icon = it.pk ? 'fa-key' : 'fa-minus'; meta = it.type + (it.nullable ? '' : ' · NOT NULL'); leaf = true; extra = it.pk ? ' db-pk' : ' db-colnode'; }
       const opened = !leaf && D.open.has(ck);
       const sub = [];
       const kidsMatch = !leaf && (opened || f) ? nodeList(ck, depth + 1, sub, f) : false;
       const selfMatch = !f || String(label).toLowerCase().includes(f);
       if (!selfMatch && !kidsMatch) continue;
       any = true;
-      const loading = D.kids[ck] && D.kids[ck].loading;
-      const loaded = it.kind && D.kids[ck] && D.kids[ck].items;
-      const count = loaded ? D.kids[ck].items.length : null; // objects in a loaded category
+      const mine = kidsOf(ck);
+      const loading = mine && mine.loading;
+      const loaded = (it.kind || ck.startsWith('g:')) && mine && mine.items;
+      const count = loaded ? mine.items.length : null; // objects in a loaded category
       out.push(`<div class="db-node${extra}" data-key="${esc(ck)}" role="treeitem" aria-expanded="${leaf ? '' : opened}" style="padding-left:${8 + depth * 14}px" title="${esc(label)}${meta ? ' — ' + esc(meta) : ''}">`
         + `<i class="db-car fa-solid ${leaf ? '' : (loading ? 'fa-spinner fa-spin' : opened || (f && kidsMatch) ? 'fa-chevron-down' : 'fa-chevron-right')}"></i>`
         + `<i class="db-ni fa-solid ${icon}"></i><span class="db-nm">${hl(label, f)}</span>${meta ? `<span class="db-meta">${esc(meta)}</span>` : ''}${count != null ? `<span class="db-cnt">${count}</span>` : ''}</div>`);
       if (opened || (f && kidsMatch)) {
-        const kk = D.kids[ck];
+        const kk = kidsOf(ck);
         if (kk && kk.error) out.push(`<div class="db-node err" style="padding-left:${22 + (depth + 1) * 14}px" title="${esc(kk.error)}"><i class="fa-solid fa-triangle-exclamation"></i><span class="db-nm">${esc(kk.error)}</span></div>`);
         else if (kk && kk.items && !kk.items.length && !f) out.push(`<div class="db-node empty" style="padding-left:${22 + (depth + 1) * 14}px"><span class="db-nm">${esc(__('(boş)'))}</span></div>`);
         out.push(...sub);
@@ -371,12 +480,14 @@
     const i = s.toLowerCase().indexOf(f);
     return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + f.length)) + '</mark>' + esc(s.slice(i + f.length));
   }
-  // other views of the same tree (the IDE's DB panel) re-render with it
-  const treeWatchers = new Set();
+
   function renderTree() {
     const el = document.getElementById('dbTree');
-    if (el) el.innerHTML = treeHtml(D.filter);
-    for (const fn of treeWatchers) { try { fn(); } catch (_) {} }
+    if (el) el.innerHTML = D.conns.length ? treeHtml(D.filter) : '';
+    // without a saved connection there is nothing to query: the tabs wait behind the start screen
+    const none = !D.conns.length, was = view.classList.contains('nocon');
+    view.classList.toggle('nocon', none);
+    if (was && !none) requestAnimationFrame(() => { if (cm) cm.refresh(); });
   }
   function treeHtml(filter) {
     if (!D.conns.length) {
@@ -384,7 +495,13 @@
     }
     const f = String(filter || '').trim().toLowerCase();
     const out = [];
-    for (const c of D.conns) {
+    // connected servers come first, under their own heading
+    const isOn = c => ['ok', 'connecting'].includes((D.live[c.id] || {}).status);
+    const on = D.conns.filter(isOn), off = D.conns.filter(c => !isOn(c));
+    const head = (label, n, cls) => `<div class="db-grp ${cls}"><span>${esc(label)}</span><b>${n}</b></div>`;
+    for (const c of [...on, ...off]) {
+      if (!f && c === on[0]) out.push(head(__('Bağlı'), on.length, 'on'));
+      if (!f && c === off[0]) out.push(head(__('Bağlı değil'), off.length, ''));
       const key = 'c:' + c.id, live = D.live[c.id] || {};
       const sub = [];
       const opened = D.open.has(key);
@@ -394,7 +511,7 @@
       const st = live.status || 'idle';
       out.push(`<div class="db-node conn db-c-${c.color || 'none'}" data-key="${key}" role="treeitem" aria-expanded="${opened}" title="${esc(TYPE_NAME[c.type])} · ${esc(c.host)}${c.port ? ':' + c.port : ''}${live.version ? '\n' + esc(live.version) : ''}${live.error ? '\n' + esc(live.error) : ''}">`
         + `<i class="db-car fa-solid ${st === 'connecting' ? 'fa-spinner fa-spin' : opened ? 'fa-chevron-down' : 'fa-chevron-right'}"></i>`
-        + `<span class="db-tico t-${c.type}">${esc(c.type === 'mssql' ? 'MS' : c.type === 'pg' ? 'PG' : c.type === 'mysql' ? 'My' : 'Ma')}</span>`
+        + dbIcon(c.type)
         + `<span class="db-nm">${hl(c.name || c.host, f)}</span>`
         + (c.readOnly ? `<i class="fa-solid fa-lock db-lock" title="${esc(__('Salt okunur'))}"></i>` : '')
         + `<span class="db-st ${st}" title="${esc(st === 'ok' ? __('Bağlı') : st === 'error' ? __('Hata') : st === 'connecting' ? __('Bağlanıyor') : __('Bağlı değil'))}"></span></div>`);
@@ -405,9 +522,37 @@
   }
 
   /* ---------------- side views: history and saved queries ---------------- */
+  const SIDES = [['tree', __('Gezgin'), 'fa-solid fa-sitemap'], ['history', __('Geçmiş'), 'fa-solid fa-clock-rotate-left'], ['saved', __('Kayıtlı'), 'fa-regular fa-bookmark']];
+  async function sideMenu(btn, more) {
+    const b = btn.getBoundingClientRect(), t = cur();
+    const views = SIDES.map(([k, l, i]) => ['v:' + k, l, i.replace('fa-solid ', ''), false, D.side === k ? '✓' : '']);
+    const a = await menu(b.left, b.bottom + 4, more ? [
+      ['newConn', __('Yeni bağlantı…'), 'fa-plus', false, 'Ctrl+Alt+N'], ['importConns', __('Projelerden içe aktar…'), 'fa-file-import'],
+      '-', ...views,
+      '-', ['schemaCmp', __('Şema karşılaştır…'), 'fa-code-compare'], ['schedules', __('Zamanlanmış yedekler…'), 'fa-calendar-days', !D.conns.length], ['activity', __('Çalışan sorgular'), 'fa-gauge-high', !(t && t.connId)],
+      '-', ['refreshAll', __('Yenile'), 'fa-rotate-right'], ['collapse', __('Tümünü daralt'), 'fa-angles-up', !D.open.size],
+    ] : views);
+    if (!a) return;
+    if (a.startsWith('v:')) setSide(a.slice(2));
+    else if (a === 'newConn') editConn();
+    else if (a === 'importConns') importFromProjects();
+    else if (!D.conns.length && /^(schemaCmp|schedules|activity)$/.test(a)) toast(__('Henüz bağlantı yok'));
+    else if (a === 'schemaCmp') inv('dbsync:open', t && t.connId ? { connId: t.connId, db: t.db } : null);
+    else if (a === 'schedules') (await backupUi()).schedules((t && t.connId) || D.conns[0].id, (t && t.db) || '');
+    else if (a === 'activity') openActivity(t.connId);
+    else if (a === 'collapse') { D.open.clear(); renderTree(); }
+    else if (a === 'refreshAll') {
+      await loadConns();
+      for (const c of D.conns) if (D.live[c.id] && D.live[c.id].status === 'ok') { objectsChanged(c.id); loadKids('c:' + c.id, true); }
+      renderConn();
+    }
+  }
+  const openActivity = id => { const c = conn(id); if (c) openPane('activity', id, '', { name: '*', schema: '' }, __('Çalışan sorgular · {name}', { name: c.name || c.host })); };
   function setSide(v) {
     D.side = v;
-    view.querySelectorAll('[data-side]').forEach(b => { b.classList.toggle('on', b.dataset.side === v); b.setAttribute('aria-selected', b.dataset.side === v); });
+    if (!SIDES.some(x => x[0] === v)) v = D.side = 'tree';
+    const sv = SIDES.find(x => x[0] === v), btn = view.querySelector('.db-sview');
+    btn.querySelector('i').className = sv[2]; btn.querySelector('span').textContent = sv[1];
     document.getElementById('dbTree').hidden = v !== 'tree';
     document.getElementById('dbHist').hidden = v !== 'history';
     document.getElementById('dbSaved').hidden = v !== 'saved';
@@ -423,12 +568,12 @@
   function renderSaved() { if (window.dbHistory) window.dbHistory.render('saved'); }
   function openSql(sql, connId, db, title, savedId) {
     const t = cur();
-    if (t && !t.running && !t.doc.getValue().trim()) { t.title = title || t.title; t.savedId = savedId || ''; setTabConn(t, connId || t.connId, db); t.doc.setValue(sql); activateTab(t.id); return t; }
+    if (t && t.kind === 'sql' && !t.running && !t.doc.getValue().trim()) { t.title = title || t.title; t.savedId = savedId || ''; setTabConn(t, connId || t.connId, db); t.doc.setValue(sql); activateTab(t.id); return t; }
     const n = addTab({ connId: connId || (t && t.connId), db: db || (connId ? undefined : t && t.db), title, sql, savedId, silent: true });
     activateTab(n.id);
     return n;
   }
-  async function saveQuery(asNew) { (await historyUi()).saveTab(!!asNew); } // Ctrl+S; Ctrl+Shift+S: farklı kaydet
+  async function saveQuery(asNew) { const t = cur(); if (t && t.kind !== 'sql') { if (panes()[t.kind].save) panes()[t.kind].save(t); return; } (await historyUi()).saveTab(!!asNew); } // Ctrl+S; Ctrl+Shift+S: farklı kaydet
 
   /* ---------------- toolbar, tabs, status ---------------- */
   function renderTabs() {
@@ -436,12 +581,12 @@
     el.innerHTML = D.tabs.map(t => {
       const c = conn(t.connId);
       return `<div class="db-tab${t.id === D.active ? ' on' : ''} db-c-${(c && c.color) || 'none'}" data-tab="${t.id}" role="tab" aria-selected="${t.id === D.active}" title="${esc(t.title)}${c ? ' — ' + esc(c.name || c.host) + (t.db ? ' / ' + esc(t.db) : '') : ''}">`
-        + (t.running ? '<i class="fa-solid fa-spinner fa-spin db-tsp"></i>' : t.page ? '<i class="fa-solid fa-table db-tsp"></i>' : t.savedId ? '<i class="fa-regular fa-bookmark db-tsp"></i>' : '')
-        + `<span>${esc(t.title)}</span><button class="db-tx" data-close="${t.id}" title="${esc(__('Kapat (Ctrl+W)'))}" aria-label="${esc(__('Sekmeyi kapat'))}"><i class="fa-solid fa-xmark"></i></button></div>`;
+        + (t.running ? '<i class="fa-solid fa-spinner fa-spin db-tsp"></i>' : t.kind !== 'sql' ? `<i class="fa-solid ${panes()[t.kind].icon} db-tsp"></i>` : t.page ? '<i class="fa-solid fa-table db-tsp"></i>' : t.savedId ? '<i class="fa-regular fa-bookmark db-tsp"></i>' : '')
+        + `<span>${esc(t.title)}${t.unsaved ? ' •' : ''}</span><button class="db-tx" data-close="${t.id}" title="${esc(__('Kapat (Ctrl+W)'))}" aria-label="${esc(__('Sekmeyi kapat'))}"><i class="fa-solid fa-xmark"></i></button></div>`;
     }).join('') + `<button class="db-tnew" data-act="newTab" title="${esc(__('Yeni sorgu (Ctrl+T)'))}" aria-label="${esc(__('Yeni sorgu'))}"><i class="fa-solid fa-plus"></i></button>`;
   }
   function renderBar() {
-    const t = cur(); if (!t || !document.getElementById('dbBar')) return;
+    const t = cur(); if (!t || t.kind !== 'sql' || !document.getElementById('dbBar')) return;
     const c = conn(t.connId);
     const cs = document.getElementById('dbConnSel');
     cs.innerHTML = `<option value="">${esc(__('Bağlantı seç…'))}</option>` + D.conns.map(x => `<option value="${x.id}"${x.id === t.connId ? ' selected' : ''}>${esc(x.name || x.host)} (${esc(TYPE_NAME[x.type])})</option>`).join('');
@@ -465,6 +610,7 @@
     const c = conn(t.connId), live = c && D.live[c.id];
     const pos = cm.getCursor();
     const left = c ? `<span class="db-st ${live ? live.status : 'idle'}"></span><b>${esc(c.name || c.host)}</b><span>${esc(TYPE_NAME[c.type])}</span>${t.db ? `<span>${esc(t.db)}</span>` : ''}${c.readOnly ? `<span class="db-warn"><i class="fa-solid fa-lock"></i> ${esc(__('salt okunur'))}</span>` : ''}` : `<span class="db-muted">${esc(__('Bağlantı seçilmedi'))}</span>`;
+    if (t.kind !== 'sql') { el.innerHTML = `<div class="db-sl">${left}</div><div class="db-sr">${t.status || ''}</div>`; return; }
     let right = `<span>${esc(__('Satır {line}, Sütun {col}', { line: pos.line + 1, col: pos.ch + 1 }))}</span>`;
     if (t.running) right = `<span class="db-run-t"><i class="fa-solid fa-spinner fa-spin"></i> ${esc(__('Çalışıyor {time}', { time: fmtMs(Date.now() - t.started) }))}</span>` + right;
     else if (t.ms != null) right = `<span>${fmtMs(t.ms)}</span>` + (t.results.length ? `<span>${esc(__('{rows} satır', { rows: t.results.map(r => fmtN(r.total)).join(' + ') }))}</span>` : '') + right;
@@ -498,7 +644,7 @@
     }
   }
   async function run(mode) {
-    const t = cur(); if (!t || t.running) return;
+    const t = cur(); if (!t || t.running || t.kind !== 'sql') return;
     if (t.page && mode !== 'page') t.page = null; // edited by hand: a normal query again
     let sql, offset = 0;
     if (mode === 'stmt') {
@@ -513,7 +659,7 @@
   }
   async function execute(t, sql, offset, o) {
     const c = conn(t.connId); if (!c) return;
-    t.running = true; t.started = Date.now(); t.offset = offset;
+    t.running = true; t.started = Date.now(); t.offset = offset; t.plan = null;
     clearErrLine(t);
     renderTabs(); renderBar(); renderStatus();
     clearInterval(tick); tick = setInterval(() => { const a = cur(); if (a && a.running) renderStatus(); }, 200);
@@ -560,6 +706,37 @@
     settle();
     saveState();
   }
+  // the plan of the selection, or of the statement under the cursor; the query itself does not run
+  async function showPlan() {
+    const t = cur(); if (!t || t.kind !== 'sql' || t.running) return;
+    const st = cm.somethingSelected() ? { sql: cm.getSelection() } : statementAt();
+    if (!st || !st.sql.trim()) { toast(__('Planı alınacak bir sorgu yok')); return; }
+    if (!t.connId) { toast(__('Önce bir bağlantı seç'), __('Araç çubuğundaki listeden ya da soldaki gezginden.')); return; }
+    t.plan = { loading: true }; t.view = 'plan'; renderResults();
+    const r = await paneCall(t, 'db:plan', t.connId, t.db, st.sql);
+    t.plan = r.error ? { error: r.error } : { nodes: r.nodes || [] };
+    if (cur() === t) renderResults();
+  }
+  function planHtml(p) {
+    if (p.loading) return `<div class="db-wait"><i class="fa-solid fa-spinner fa-spin"></i> ${esc(__('Plan alınıyor…'))}</div>`;
+    if (p.error) return `<div class="db-msgs"><div class="db-msg error"><i class="fa-solid fa-circle-xmark"></i><span>${esc(p.error)}</span></div></div>`;
+    const top = Math.max(0, ...p.nodes.map(n => n.cost || 0)), out = [];
+    const walk = (n, d) => {
+      const own = n.cost == null ? null : Math.max(0, n.cost - n.kids.reduce((a, k) => a + (k.cost || 0), 0)), pc = own == null || !top ? null : Math.round(own / top * 100);
+      const warn = n.scan && (n.rows == null || n.rows > 1000);
+      out.push(`<tr class="${warn ? 'warn' : ''}"><td style="padding-left:${10 + d * 18}px">${d ? '<i class="fa-solid fa-turn-up db-pl-t"></i>' : ''}<b>${esc(n.op)}</b>${warn ? ` <i class="fa-solid fa-triangle-exclamation" title="${esc(__('Tablo baştan sona okunuyor; WHERE ya da JOIN sütununa indeks gerekebilir.'))}"></i>` : ''}</td><td>${esc(n.on)}</td><td class="num">${n.rows == null ? '' : fmtN(Math.round(n.rows))}</td><td>${pc == null ? '' : `<span class="db-pl-b"><i style="width:${pc}%"></i></span>${pc}%`}</td><td class="db-pl-i" title="${esc(n.info)}">${esc(n.info)}</td></tr>`);
+      n.kids.forEach(k => walk(k, d + 1));
+    };
+    p.nodes.forEach(n => walk(n, 0));
+    return `<div class="db-plan"><table><thead><tr><th>${esc(__('İşlem'))}</th><th>${esc(__('Nesne'))}</th><th class="num">${esc(__('Tahmini satır'))}</th><th>${esc(__('Maliyet'))}</th><th>${esc(__('Ayrıntı'))}</th></tr></thead><tbody>${out.join('')}</tbody></table></div>`;
+  }
+  function formatEditor() {
+    const t = cur(); if (!t || t.kind !== 'sql') return;
+    const c = conn(t.connId), my = !c || isMy(c.type);
+    if (cm.somethingSelected()) { cm.replaceSelection(formatSql(cm.getSelection(), my), 'around'); return; }
+    const v = cm.getValue(), n = formatSql(v, my); if (!v.trim() || n === v) return;
+    const at = cm.getCursor(); cm.setValue(n); cm.setCursor(Math.min(at.line, cm.lastLine()), 0);
+  }
   async function cancelRun() {
     const t = cur(); if (!t || !t.running) return;
     await inv('db:cancel', t.id);
@@ -578,8 +755,10 @@
     const errs = t.messages.filter(m => m.type === 'error').length;
     tabsEl.innerHTML = t.results.map((r, i) => `<button class="db-rtab${t.view === i ? ' on' : ''}" data-rview="${i}" role="tab"><i class="fa-solid fa-table-list"></i>${esc(__('Sonuç {i}', { i: i + 1 }))}<small>${fmtN(r.total)}</small></button>`).join('')
       + `<button class="db-rtab${t.view === 'msg' ? ' on' : ''}${errs ? ' err' : ''}" data-rview="msg" role="tab"><i class="fa-solid ${errs ? 'fa-circle-exclamation' : 'fa-message'}"></i>${esc(__('Mesajlar'))}${t.messages.length ? `<small>${t.messages.length}</small>` : ''}</button>`
+      + (t.plan ? `<button class="db-rtab${t.view === 'plan' ? ' on' : ''}" data-rview="plan" role="tab"><i class="fa-solid fa-diagram-project"></i>${esc(__('Plan'))}</button>` : '')
       + (t.page ? `<span class="db-pager"><button class="db-ib sm" data-page="-1" title="${esc(__('Önceki sayfa'))}"${t.page.n ? '' : ' disabled'}><i class="fa-solid fa-chevron-left"></i></button><span>${esc(__('Sayfa {page}', { page: t.page.n + 1 }))}</span><button class="db-ib sm" data-page="1" title="${esc(__('Sonraki sayfa'))}"${t.results[0] && t.results[0].total < t.page.size ? ' disabled' : ''}><i class="fa-solid fa-chevron-right"></i></button><select data-pagesize title="${esc(__('Sayfa boyutu'))}">${[50, 100, 500, 1000].map(n => `<option${n === t.page.size ? ' selected' : ''}>${n}</option>`).join('')}</select></span>` : '');
     if (t.running && !t.results.length) { body.innerHTML = `<div class="db-wait"><i class="fa-solid fa-spinner fa-spin"></i> ${esc(__('Sorgu çalışıyor…'))} <button class="btn" data-act="cancel">${esc(__('İptal et'))}</button></div>`; return; }
+    if (t.view === 'plan' && t.plan) { body.innerHTML = planHtml(t.plan); return; }
     if (t.view === 'msg' || !t.results[t.view]) {
       if (!t.messages.length && t.ms == null) { body.innerHTML = `<div class="db-wait db-muted">${__('Sorguyu yaz ve <kbd>Ctrl</kbd>+<kbd>Enter</kbd> ile çalıştır. Seçili bir kısım varsa yalnızca o çalışır.')}</div>`; return; }
       body.innerHTML = `<div class="db-msgs">${t.messages.map(m => `<div class="db-msg ${m.type}"${m.line ? ` data-line="${m.line}" title="${esc(__('Düzenleyicide satıra git'))}"` : ''}><i class="fa-solid ${m.type === 'error' ? 'fa-circle-xmark' : m.type === 'rows' ? 'fa-check' : m.type === 'cancel' ? 'fa-ban' : m.type === 'ok' ? 'fa-check' : 'fa-circle-info'}"></i><span>${m.line ? `<b>${esc(__('Satır {line}:', { line: (t.offset || 0) + m.line }))}</b> ` : ''}${esc(m.text)}</span></div>`).join('')}`
@@ -613,21 +792,21 @@
   }
   function renderGrid(t, r, body) {
     if (!r.widths) r.widths = colWidths(r);
-    r.num = r.columns.map((c, j) => NUMERIC.test(c.type || '') || (r.rows[0] && typeof r.rows[0][j] === 'number'));
+    r.num = r.columns.map((c, j) => (NUMERIC.test(c.type || '') && !/^(enum|set|longtext|longblob|long_?blob|interval|point)/i.test(c.type)) || (r.rows[0] && typeof r.rows[0][j] === 'number'));
     const rnW = Math.max(44, String(r.shown).length * 8 + 22);
     const W = rnW + r.widths.reduce((a, b) => a + b, 0);
     const more = r.shown < r.fetched;
-    body.innerHTML = `<div class="db-ginfo">
+    const ed = r.edit;
+    body.innerHTML = (ed ? '' : `<div class="db-ginfo">
         <span>${__('<b>{n}</b> satır', { n: fmtN(r.total) })}${r.shown < r.total ? ' · ' + __('ilk <b>{n}</b> gösteriliyor', { n: fmtN(r.shown) }) : ''}${r.truncated ? ' · ' + esc(__('bellekte {n} satır tutuldu (sınır)', { n: fmtN(r.fetched) })) : ''}</span>
         ${more ? `<button class="db-link" data-act="more">${esc(__('{n} satır daha göster', { n: fmtN(Math.min(SHOW_STEP, r.fetched - r.shown)) }))}</button><button class="db-link" data-act="moreAll">${esc(__('Tümünü göster ({n})', { n: fmtN(r.fetched) }))}</button>` : ''}
         <span class="db-grow"></span>
         <span class="db-muted db-selinfo"></span>
         <button class="db-tb sm" data-act="copyAll" title="${esc(__('Görüntülenen tüm satırları başlıklarla kopyala (sekmeyle ayrılmış)'))}"><i class="fa-regular fa-copy"></i>${esc(__('Kopyala'))}</button>
         <button class="db-tb sm" data-act="csv" title="${esc(__('CSV olarak dışa aktar'))}"><i class="fa-solid fa-file-csv"></i>CSV</button>
-      </div>
-      <div class="db-grid" tabindex="0" aria-label="${esc(__('Sonuç tablosu'))}">
+      </div>`) + `<div class="db-grid${ed ? ' edit' : ''}" tabindex="0" aria-label="${esc(__('Sonuç tablosu'))}">
         <div class="db-gin" style="width:${W}px">
-          <div class="db-gh"><div class="db-rn">#</div>${r.columns.map((c, j) => `<div class="db-hc${r.num[j] ? ' num' : ''}" data-col="${j}" style="width:${r.widths[j]}px" title="${esc(c.name)}${c.type ? ' (' + esc(c.type) + ')' : ''}"><span class="db-hn">${esc(c.name)}</span><span class="db-ht">${esc(c.type || '')}</span><i class="db-rz" data-rz="${j}"></i></div>`).join('')}</div>
+          <div class="db-gh"><div class="db-rn">#</div>${r.columns.map((c, j) => `<div class="db-hc${r.num[j] ? ' num' : ''}" data-col="${j}" style="width:${r.widths[j]}px" title="${esc(c.name)}${c.type ? ' (' + esc(c.type) + ')' : ''}"><span class="db-hn">${ed ? ed.head(j) : ''}${esc(c.name)}</span><span class="db-ht">${esc(c.type || '')}</span><i class="db-rz" data-rz="${j}"></i></div>`).join('')}</div>
           <div class="db-gb" style="height:${r.shown * RH}px"><div class="db-gw"></div></div>
         </div>
       </div>`;
@@ -652,9 +831,9 @@
       let cells = '';
       for (let j = 0; j < r.columns.length; j++) {
         const cs = rs && j >= Math.min(sel.c0, sel.c1) && j <= Math.max(sel.c0, sel.c1);
-        cells += `<div class="db-c${r.num[j] ? ' num' : ''}${cs ? ' sel' : ''}" data-c="${j}" style="width:${r.widths[j]}px">${cellHtml(row[j])}</div>`;
+        cells += `<div class="db-c${r.num[j] ? ' num' : ''}${cs ? ' sel' : ''}${r.edit ? r.edit.cls(row, j) : ''}" data-c="${j}" style="width:${r.widths[j]}px">${r.edit && row[j] === undefined ? r.edit.unset(j) : cellHtml(row[j])}</div>`;
       }
-      out.push(`<div class="db-gr${rs ? ' rsel' : ''}${i % 2 ? ' odd' : ''}" data-r="${i}"><div class="db-rn">${i + 1}</div>${cells}</div>`);
+      out.push(`<div class="db-gr${rs ? ' rsel' : ''}${i % 2 ? ' odd' : ''}${r.edit ? r.edit.rowCls(row) : ''}" data-r="${i}"><div class="db-rn">${r.edit ? r.edit.num(row, i) : i + 1}</div>${cells}</div>`);
     }
     const w = grid.querySelector('.db-gw');
     w.style.transform = `translateY(${top * RH}px)`;
@@ -707,7 +886,7 @@
     const lit = v => (v === null ? 'NULL' : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (type === 'mssql' ? (v ? '1' : '0') : String(v).toUpperCase()) : `${type === 'mssql' ? 'N' : ''}'${String(v).replace(/'/g, "''")}'`);
     const cols = r.columns.map(x => qi(type, x.name)).join(', ');
     const out = [];
-    for (let i = s.r0; i <= s.r1; i++) out.push(`INSERT INTO tablo (${cols}) VALUES (${r.rows[i].map(lit).join(', ')});`);
+    for (let i = s.r0; i <= s.r1; i++) out.push(`INSERT INTO ${t.obj ? full(type, t.obj) : 'tablo'} (${cols}) VALUES (${r.rows[i].map(v => (v === undefined ? 'DEFAULT' : lit(v))).join(', ')});`);
     copyText(out.join('\n'), __('INSERT olarak kopyalandı'));
   }
   async function viewCell(r, i, j) {
@@ -917,22 +1096,25 @@
       items = [
         live && live.status === 'ok' ? ['disconnect', __('Bağlantıyı kes'), 'fa-plug-circle-xmark'] : ['connect', __('Bağlan'), 'fa-plug'],
         ['newq', __('Yeni sorgu'), 'fa-file-circle-plus'],
+        ['activity', __('Çalışan sorgular'), 'fa-gauge-high'], ['createdb', __('Yeni veritabanı…'), 'fa-database', !!c.readOnly],
         ['refresh', __('Yenile'), 'fa-rotate-right', !(live && live.status === 'ok')],
         '-',
         ['backup', __('Yedek al…'), 'fa-download'], ['restore', __('Yedekten geri yükle…'), 'fa-upload', !!c.readOnly], ['schedules', __('Zamanlanmış yedekler…'), 'fa-calendar-days'],
         '-',
         ['edit', __('Düzenle…'), 'fa-pen'], ['dup', __('Çoğalt'), 'fa-clone'], ['del', __('Sil…'), 'fa-trash'],
       ];
-    } else if (n.t === 'd') items = [['newq', __('Bu veritabanında yeni sorgu'), 'fa-file-circle-plus'], ['refresh', __('Yenile'), 'fa-rotate-right'], '-', ['schemacmp', __('Şema karşılaştır…'), 'fa-code-compare'], ['backup', __('Yedek al…'), 'fa-download'], ['restore', __('Yedekten geri yükle…'), 'fa-upload', !!c.readOnly], ['schedules', __('Zamanlanmış yedekler…'), 'fa-calendar-days'], '-', ['copy', __('Adı kopyala'), 'fa-copy']];
-    else if (n.t === 's') items = [['newq', __('Yeni sorgu'), 'fa-file-circle-plus'], ['copy', __('Adı kopyala'), 'fa-copy']];
-    else if (n.t === 'k') items = [['refresh', __('Yenile'), 'fa-rotate-right']];
+    } else if (n.t === 'd') items = [['newq', __('Bu veritabanında yeni sorgu'), 'fa-file-circle-plus'], ...(isMy(c.type) ? [['newtable', __('Yeni tablo…'), 'fa-table', !!c.readOnly], ['er', __('İlişki diyagramı'), 'fa-diagram-project']] : []), ['refresh', __('Yenile'), 'fa-rotate-right'], '-', ['schemacmp', __('Şema karşılaştır…'), 'fa-code-compare'], ['backup', __('Yedek al…'), 'fa-download'], ['restore', __('Yedekten geri yükle…'), 'fa-upload', !!c.readOnly], ['schedules', __('Zamanlanmış yedekler…'), 'fa-calendar-days'], '-', ['copy', __('Adı kopyala'), 'fa-copy']];
+    else if (n.t === 's') items = [['newq', __('Yeni sorgu'), 'fa-file-circle-plus'], ['newtable', __('Yeni tablo…'), 'fa-table', !!c.readOnly], ['er', __('İlişki diyagramı'), 'fa-diagram-project'], ['copy', __('Adı kopyala'), 'fa-copy']];
+    else if (n.t === 'k') items = [...(n.kind === 'tables' ? [['newtable', __('Yeni tablo…'), 'fa-table', !!c.readOnly], ['er', __('İlişki diyagramı'), 'fa-diagram-project']] : []), ['refresh', __('Yenile'), 'fa-rotate-right']];
+    else if (n.t === 'g') items = [['design', { cols: __('Sütunları düzenle…'), keys: __('Anahtarları düzenle…'), idx: __('İndeksleri düzenle…'), trg: __('Tabloyu tasarla…') }[folderOf(key)], 'fa-pen-ruler'], ['refresh', __('Yenile'), 'fa-rotate-right']];
+    else if (n.t === 'x') items = [...(folderOf(key) === 'trg' ? [['xdef', __('Tanımı göster'), 'fa-code']] : [['design', __('Tabloyu tasarla…'), 'fa-pen-ruler']]), ['copyx', __('Adı kopyala'), 'fa-copy']];
     else if (n.t === 'o' && key.split(':').length > 6) items = [['copycol', __('Sütun adını kopyala'), 'fa-copy'], ['insertcol', __('Düzenleyiciye ekle'), 'fa-i-cursor']];
     else if (n.kind === 'tables' || n.kind === 'views') {
       items = [
-        ['top', __('İlk 100 satırı göster'), 'fa-table-list'], ['pages', __('Verileri sayfa sayfa gez'), 'fa-book-open'],
-        '-', ['sel', __('SELECT şablonu'), 'fa-magnifying-glass'], ...(n.kind === 'tables' ? [['ins', __('INSERT şablonu'), 'fa-plus']] : []), ['count', __('Satırları say'), 'fa-hashtag'],
-        ...((n.kind === 'views' || isMy(c.type)) ? [['def', __('Tanımı göster'), 'fa-code']] : []),
-        '-', ['copy', __('Adı kopyala'), 'fa-copy'], ['copyfull', __('Tam adı kopyala'), 'fa-copy'], ['claude', __('{ask} (şemasıyla)', { ask: askLabel() }), 'fa-robot'], ['refresh', __('Sütunları yenile'), 'fa-rotate-right'],
+        ['data', n.kind === 'tables' && !c.readOnly ? __('Verileri aç ve düzenle') : __('Verileri aç'), 'fa-table-cells'], ['top', __('İlk 1000 satır (SELECT)'), 'fa-table-list'], ['count', __('Satırları say'), 'fa-hashtag'],
+        '-', ...(n.kind === 'tables' ? [['design', __('Tasarla…'), 'fa-pen-ruler']] : []), ['script', __('CREATE script’i'), 'fa-code'], ['sel', __('SELECT şablonu'), 'fa-magnifying-glass'], ...(n.kind === 'tables' ? [['ins', __('INSERT şablonu'), 'fa-plus'], ['upd', __('UPDATE şablonu'), 'fa-pen']] : []),
+        ...(c.readOnly ? [] : ['-', ...(n.kind === 'tables' ? [['rename', __('Yeniden adlandır…'), 'fa-i-cursor'], ['truncate', __('İçini boşalt…'), 'fa-eraser']] : []), ['drop', n.kind === 'tables' ? __('Tabloyu sil…') : __('Görünümü sil…'), 'fa-trash']]),
+        '-', ['copy', __('Adı kopyala'), 'fa-copy'], ['copyfull', __('Tam adı kopyala'), 'fa-copy'], ['claude', __('{ask} (şemasıyla)', { ask: askLabel() }), 'fa-robot'], ['refresh', __('Yenile'), 'fa-rotate-right'],
       ];
     } else items = [['def', __('Tanımı göster'), 'fa-code'], ['exec', n.kind === 'procs' ? __('Çalıştırma şablonu') : __('Çağırma şablonu'), 'fa-play'], '-', ['copy', __('Adı kopyala'), 'fa-copy'], ['copyfull', __('Tam adı kopyala'), 'fa-copy']];
     const a = await menu(e.clientX, e.clientY, items);
@@ -948,7 +1130,12 @@
       case 'disconnect': await disconnect(n.id); break;
       case 'refresh':
         if (n.t === 'c') await loadKids(key, true);
-        else { delete D.kids[key]; for (const k of Object.keys(D.hints)) if (k.startsWith(n.id + '|')) delete D.hints[k]; D.open.add(key); await loadKids(key, true); }
+        else if (n.t === 'o' || n.t === 'g') {
+          const tk = tableKey(key), pre = 'g:' + tk.slice(2) + ':';
+          for (const k of [tk, pre + 'keys', pre + 'idx', pre + 'trg']) delete D.kids[k];
+          D.open.add(key); await loadKids(tk, true);
+          if (['keys', 'idx', 'trg'].some(f => D.open.has(pre + f))) await loadParts(pre + 'keys', true);
+        } else { delete D.kids[key]; for (const k of Object.keys(D.hints)) if (k.startsWith(n.id + '|')) delete D.hints[k]; D.open.add(key); await loadKids(key, true); }
         break;
       case 'edit': editConn(n.id); break;
       case 'dup': duplicateConn(n.id); break;
@@ -969,14 +1156,31 @@
       case 'copy': copyText(n.t === 'd' ? n.db : n.t === 's' ? n.schema : n.name, __('Ad kopyalandı')); break;
       case 'copyfull': copyText(full(c.type, obj), __('Tam ad kopyalandı')); break;
       case 'copycol': copyText(dec(key.split(':')[6]), __('Sütun adı kopyalandı')); break;
-      case 'insertcol': cm.replaceSelection(qi(c.type, dec(key.split(':')[6]))); cm.focus(); break;
-      case 'top': { const t = tabFor(n.id, db, n.name); t.doc.setValue(topSql(c.type, obj)); await execute(t, t.doc.getValue(), 0, {}); break; }
-      case 'pages': {
-        const t = tabFor(n.id, db, n.name);
-        t.page = { full: full(c.type, obj), n: 0, size: 100 };
-        await runPage(t);
+      case 'insertcol': if (cur().kind !== 'sql') { copyText(dec(key.split(':')[6]), __('Sütun adı kopyalandı')); break; } cm.replaceSelection(qi(c.type, dec(key.split(':')[6]))); cm.focus(); break;
+      case 'top': { const t = tabFor(n.id, db, n.name); t.doc.setValue(topSql(c.type, obj, 1000)); await execute(t, t.doc.getValue(), 0, {}); break; }
+      case 'data': openPane('data', n.id, db, { schema: n.schema, name: n.name, nk: n.kind }, n.name); break;
+      case 'design': openPane('design', n.id, db, { schema: n.schema, name: n.name }, n.name, /^[gx]$/.test(n.t) ? { sub: { idx: 'idx', keys: 'fks', trg: 'trg' }[folderOf(key)] || 'cols' } : null); break;
+      case 'newtable': openPane('design', n.id, db, { schema: isMy(c.type) ? '' : n.schema || (c.type === 'pg' ? 'public' : 'dbo'), name: '' }, __('Yeni tablo')); break;
+      case 'er': openPane('er', n.id, db, { schema: isMy(c.type) ? '' : n.schema, name: '*' }, __('Diyagram · {name}', { name: n.schema || db })); break;
+      case 'activity': openActivity(n.id); break;
+      case 'xdef': {
+        const folder = 'g:' + key.split(':').slice(1, 7).join(':'), it = ((D.kids[folder] || {}).items || []).find(x => x.name === dec(key.split(':')[7]));
+        if (it && it.def) openSql(it.def, n.id, db, it.name); else nodeAction('design', folder);
         break;
       }
+      case 'copyx': copyText(dec(key.split(':')[7]), __('Ad kopyalandı')); break;
+      case 'script': {
+        if (n.kind === 'views') { nodeAction('def', key); break; }
+        const r = await paneCall({ connId: n.id }, 'db:tableScript', n.id, { db, schema: n.schema, table: n.name });
+        if (r.error) toast(__('Tanım alınamadı'), r.error); else openSql(r.sql, n.id, db, n.name);
+        break;
+      }
+      case 'upd': {
+        const cols = await columnsOf(obj), pk = cols.filter(x => x.pk), rest = cols.filter(x => !x.pk && !x.ident);
+        insertOrOpen(`UPDATE ${full(c.type, obj)}\nSET\n${(rest.length ? rest : cols).map(x => `  ${qi(c.type, x.name)} = NULL`).join(',\n')}\nWHERE ${pk.length ? pk.map(x => qi(c.type, x.name) + ' = NULL').join(' AND ') : '1 = 0'};`, n.id, db, n.name);
+        break;
+      }
+      case 'rename': case 'truncate': case 'drop': case 'createdb': tableOp(a, n, c); break;
       case 'count': { const t = tabFor(n.id, db, n.name); t.doc.setValue(`SELECT COUNT(*) AS satir_sayisi\nFROM ${full(c.type, obj)};`); await execute(t, t.doc.getValue(), 0, {}); break; }
       case 'sel': { const cols = await columnsOf(obj); insertOrOpen(selectSql(c.type, obj, cols), n.id, db, n.name); break; }
       case 'ins': { const cols = await columnsOf(obj); insertOrOpen(insertSql(c.type, obj, cols), n.id, db, n.name); break; }
@@ -996,10 +1200,36 @@
       }
     }
   }
+  async function tableOp(a, n, c) {
+    const db = n.db || '', what = full(c.type, n), where = '\n' + __('Bağlantı: {name}', { name: (c.name || c.host) + (db ? ' / ' + db : '') });
+    let name = '';
+    if (a === 'createdb') name = await uiPrompt({ message: __('Yeni veritabanının adı') + where, title: __('Yeni veritabanı') });
+    else if (a === 'rename') name = await uiPrompt({ message: __('Bu ada başvuran görünüm, yordam ve uygulama kodu kendiliğinden değişmez.') + where, input: n.name, title: __('Tabloyu yeniden adlandır') });
+    else {
+      const [title, text, ok] = a === 'truncate' ? [__('Tablo boşaltılsın mı?'), __('{name} içindeki tüm satırlar kalıcı olarak silinir; tablo kalır.', { name: what }), __('Boşalt')]
+        : n.kind === 'views' ? [__('Görünüm silinsin mi?'), __('{name} kalıcı olarak silinir.', { name: what }), __('Sil')]
+          : [__('Tablo silinsin mi?'), __('{name} ve içindeki tüm satırlar kalıcı olarak silinir.', { name: what }), __('Sil')];
+      if (!(await uiConfirm({ message: text + where, title, ok, danger: true }))) return;
+    }
+    if (a === 'createdb' || a === 'rename') { name = String(name || '').trim(); if (!name || name === n.name) return; }
+    const r = await paneCall({ connId: n.id }, 'db:tableOp', n.id, { op: a === 'createdb' ? 'createDb' : a, db, schema: n.schema, table: n.name, kind: n.kind, name });
+    if (r.error) { uiAlert({ message: r.error, title: __('Yapılamadı') }); return; }
+    toast(a === 'rename' ? __('Yeniden adlandırıldı') : a === 'truncate' ? __('Tablo boşaltıldı') : a === 'drop' ? __('Silindi') : __('Veritabanı oluşturuldu'), name || n.name);
+    if (a === 'createdb') { await loadKids('c:' + n.id, true); renderBar(); return; }
+    // open tabs of the table follow
+    for (const t of D.tabs.filter(t => t.connId === n.id && t.db === db && t.obj && t.obj.name === n.name && t.obj.schema === n.schema)) {
+      if (a === 'drop') { if (t.el) t.el.remove(); D.tabs.splice(D.tabs.indexOf(t), 1); continue; }
+      if (a === 'rename') { t.obj.name = name; t.title = name; }
+      if (t.el && panes()[t.kind].reload) panes()[t.kind].reload(t);
+    }
+    if (!D.tabs.length) addTab({ silent: true, connId: n.id, db });
+    if (!cur()) activateTab(D.tabs[D.tabs.length - 1].id); else renderTabs();
+    objectsChanged(n.id, db);
+  }
   // a template goes to the cursor when the editor is on the same connection, else to a new tab
   function insertOrOpen(sql, connId, db, title) {
     const t = cur();
-    if (t && t.connId === connId && (!db || t.db === db || !t.db) && t.doc.getValue().trim()) {
+    if (t && t.kind === 'sql' && t.connId === connId && (!db || t.db === db || !t.db) && t.doc.getValue().trim()) {
       const p = cm.getCursor();
       const pre = cm.getLine(p.line).trim() ? '\n\n' : '';
       cm.replaceSelection(pre + sql);
@@ -1077,7 +1307,7 @@
       else { const r = main.getBoundingClientRect(); const top = document.getElementById('dbEd').getBoundingClientRect().top; D.ui.edH = Math.max(0.12, Math.min(0.85, (ev.clientY - top) / (r.bottom - top))); }
       applyUi(); cm.refresh();
     };
-    const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); document.body.classList.remove('db-dragging'); saveState(); const g = view.querySelector('.db-grid'); if (g) paintRows(g); };
+    const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); document.body.classList.remove('db-dragging'); saveState(); view.querySelectorAll('.db-grid').forEach(paintRows); };
     document.body.classList.add('db-dragging');
     document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
   }
@@ -1114,7 +1344,10 @@
         const act = a.dataset.act;
         if (act === 'newConn') editConn();
         else if (act === 'importConns') importFromProjects();
-        else if (act === 'schemaCmp') { const t = cur(); inv('dbsync:open', t && t.connId ? { connId: t.connId, db: t.db } : null); }
+        else if (act === 'sideMenu') sideMenu(a, false);
+        else if (act === 'sideMore') sideMenu(a, true);
+        else if (act === 'plan') showPlan();
+        else if (act === 'format') formatEditor();
         else if (act === 'run') run('auto');
         else if (act === 'runStmt') run('stmt');
         else if (act === 'cancel') cancelRun();
@@ -1129,17 +1362,16 @@
         else if (act === 'clearFilter') { const f = document.getElementById('dbFilter'); f.value = ''; f.dispatchEvent(new Event('input')); f.focus(); }
         return;
       }
-      const sb = e.target.closest('[data-side]'); if (sb) { setSide(sb.dataset.side); return; }
       const cl = e.target.closest('[data-close]'); if (cl) { e.stopPropagation(); closeTab(cl.dataset.close); return; }
       const tb = e.target.closest('[data-tab]'); if (tb) { activateTab(tb.dataset.tab); return; }
-      const rv = e.target.closest('[data-rview]'); if (rv) { const t = cur(); t.view = rv.dataset.rview === 'msg' ? 'msg' : +rv.dataset.rview; renderResults(); return; }
+      const rv = e.target.closest('[data-rview]'); if (rv) { const t = cur(); t.view = /^(msg|plan)$/.test(rv.dataset.rview) ? rv.dataset.rview : +rv.dataset.rview; renderResults(); return; }
       const pg = e.target.closest('[data-page]'); if (pg) { const t = cur(); if (t.page) { t.page.n = Math.max(0, t.page.n + +pg.dataset.page); runPage(t); } return; }
       const ml = e.target.closest('.db-msg[data-line]'); if (ml) { const t = cur(); const l = (t.offset || 0) + +ml.dataset.line - 1; cm.setCursor({ line: l, ch: 0 }); cm.scrollIntoView({ line: l, ch: 0 }, 80); cm.focus(); return; }
       const node = e.target.closest('.db-node[data-key]');
       if (node && e.detail === 1) {
         const key = node.dataset.key, n = parseKey(key);
         selectNode(node);
-        const leaf = (n.t === 'o' && (key.split(':').length > 6 || n.kind === 'procs' || n.kind === 'funcs'));
+        const leaf = n.t === 'x' || (n.t === 'o' && (key.split(':').length > 6 || n.kind === 'procs' || n.kind === 'funcs'));
         if (!leaf) toggle(key);
         return;
       }
@@ -1150,13 +1382,14 @@
       if (node) {
         const key = node.dataset.key, n = parseKey(key);
         if (n.t === 'o' && key.split(':').length > 6) nodeAction('insertcol', key);
-        else if (n.t === 'o' && (n.kind === 'tables' || n.kind === 'views')) { toggle(key); nodeAction('top', key); }
+        else if (n.t === 'x') nodeAction('xdef', key);
+        else if (n.t === 'o' && (n.kind === 'tables' || n.kind === 'views')) { toggle(key); nodeAction('data', key); }
         else if (n.t === 'o') nodeAction('def', key);
         return;
       }
       const tb = e.target.closest('[data-tab]');
       if (tb && !e.target.closest('[data-close]')) { renameTab(tb.dataset.tab); return; }
-      const cell = e.target.closest('.db-c'); if (cell) { const grid = cell.closest('.db-grid'); viewCell(grid._r, +cell.parentElement.dataset.r, +cell.dataset.c); return; }
+      const cell = e.target.closest('.db-c'); if (cell) { const grid = cell.closest('.db-grid'); if (grid._r.edit) { grid._r.edit.start(+cell.parentElement.dataset.r, +cell.dataset.c); return; } viewCell(grid._r, +cell.parentElement.dataset.r, +cell.dataset.c); return; }
       const rz = e.target.closest('[data-rz]'); if (rz) { autoFit(rz.closest('.db-grid'), +rz.dataset.rz); }
     });
     view.addEventListener('auxclick', e => { if (e.button === 1) { const tb = e.target.closest('[data-tab]'); if (tb) closeTab(tb.dataset.tab); } });
@@ -1180,11 +1413,14 @@
         const grid = cell.closest('.db-grid'), r = grid._r, i = +cell.parentElement.dataset.r, j = +cell.dataset.c;
         const s = selRange(r);
         if (!s || i < s.r0 || i > s.r1 || j < s.c0 || j > s.c1) { r.sel = { r0: i, r1: i, c0: j, c1: j }; paintRows(grid); updateSelInfo(grid); }
+        const own = r.edit ? r.edit.menu(i, j) : null;
         const a = await menu(e.clientX, e.clientY, [
+          ...(own ? [...own, '-'] : []),
           ['cell', __('Kopyala'), 'fa-copy', false, 'Ctrl+C'], ['cellh', __('Başlıklarla kopyala'), 'fa-copy'], ['row', __('Satırları kopyala'), 'fa-grip-lines'], ['json', __('JSON olarak kopyala'), 'fa-code'], ['ins', __('INSERT olarak kopyala'), 'fa-plus'],
           '-', ['view', __('Değeri görüntüle'), 'fa-expand'], ['col', __('Sütun adını kopyala'), 'fa-heading'], ['fit', __('Sütunu sığdır'), 'fa-arrows-left-right'],
         ]);
-        if (a === 'cell') copySel(r, false);
+        if (a && own && own.some(x => x[0] === a)) r.edit.action(a, i, j);
+        else if (a === 'cell') copySel(r, false);
         else if (a === 'cellh') copySel(r, true);
         else if (a === 'row') { const sv = r.sel, x = selRange(r); r.sel = { r0: x.r0, r1: x.r1, c0: 0, c1: r.columns.length - 1 }; copySel(r, false); r.sel = sv; }
         else if (a === 'json') { const sv = r.sel, x = selRange(r); r.sel = { r0: x.r0, r1: x.r1, c0: 0, c1: r.columns.length - 1 }; copyRowsJson(r); r.sel = sv; }
@@ -1198,9 +1434,10 @@
       const d = e.target.closest('[data-drag]'); if (d) { drag(d.dataset.drag, e); return; }
       const rz = e.target.closest('[data-rz]'); if (rz && e.detail === 1) { resizeCol(e, +rz.dataset.rz); return; }
       if (e.button !== 0) return;
-      const grid = e.target.closest('.db-grid'); if (!grid || !grid._r) return;
+      const grid = e.target.closest('.db-grid'); if (!grid || !grid._r || e.target.closest('.db-cedit')) return;
       const r = grid._r;
       const hc = e.target.closest('.db-hc');
+      if (hc && r.edit) { r.edit.sort(+hc.dataset.col, e.shiftKey); return; }
       if (hc) { const j = +hc.dataset.col; r.sel = e.shiftKey && r.sel ? { ...r.sel, c1: j, r0: 0, r1: r.shown - 1 } : { r0: 0, r1: r.shown - 1, c0: j, c1: j }; paintRows(grid); updateSelInfo(grid); return; }
       const row = e.target.closest('.db-gr'); if (!row) return;
       const i = +row.dataset.r;
@@ -1212,7 +1449,7 @@
     });
     view.addEventListener('keydown', e => {
       const grid = e.target.closest && e.target.closest('.db-grid');
-      if (grid && grid._r) gridKey(grid, e);
+      if (grid && grid._r && !e.target.closest('.db-cedit') && !(grid._r.edit && grid._r.edit.key(e))) gridKey(grid, e);
       const tree = e.target.closest && e.target.closest('#dbTree');
       if (tree) treeKey(e);
     });
@@ -1242,10 +1479,15 @@
         '+F5': () => run('auto'), 'S+F5': () => cancelRun(), 'C+Enter': () => run('auto'), 'CS+Enter': () => run('stmt'),
         'C+t': () => { const t = cur(); addTab({ connId: t && t.connId, db: t && t.db }); }, 'C+w': () => closeTab(D.active),
         'C+PageDown': () => cycleTab(1), 'C+PageUp': () => cycleTab(-1), 'C+s': () => saveQuery(), 'CS+S': () => saveQuery(true), 'CS+s': () => saveQuery(true),'CS+K': () => askClaude(), 'CS+k': () => askClaude(),
-        'CA+n': () => editConn(),
+        'CA+n': () => editConn(), 'C+l': () => showPlan(), 'SA+F': () => formatEditor(), 'SA+f': () => formatEditor(),
       };
       const fn = map[k];
       if (!fn) return;
+      const pt = cur();
+      if (pt && pt.kind !== 'sql') { // the other tab kinds have their own refresh; query keys mean nothing there
+        if (k === '+F5' && !(e.target.closest && e.target.closest('#dbTree'))) { e.preventDefault(); e.stopPropagation(); panes()[pt.kind].refresh(pt); return; }
+        if (/^(S\+F5|\+F5|CS?\+Enter|C\+l|SA\+[Ff]|CS\+[Kk])$/.test(k)) return;
+      }
       if (k === '+F5' && e.target.closest && e.target.closest('#dbTree')) return; // F5 in the explorer = refresh
       e.preventDefault(); e.stopPropagation();
       fn();
@@ -1264,8 +1506,9 @@
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))); if (items[i]) selectNode(items[i]); return; }
     if (!curEl) return;
     const key = curEl.dataset.key;
-    if (e.key === 'Enter') { e.preventDefault(); curEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }
-    else if (e.key === 'ArrowRight' && key && !D.open.has(key)) { e.preventDefault(); toggle(key); }
+    if (e.key === 'Enter' && key && /^[cdskg]:/.test(key)) { e.preventDefault(); toggle(key); }
+    else if (e.key === 'Enter') { e.preventDefault(); curEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }
+    else if (e.key === 'ArrowRight' && key && !D.open.has(key) && !key.startsWith('x:')) { e.preventDefault(); toggle(key); }
     else if (e.key === 'ArrowLeft' && key && D.open.has(key)) { e.preventDefault(); toggle(key); }
     else if (e.key === 'F5' && key) { e.preventDefault(); e.stopPropagation(); nodeAction('refresh', key); }
     else if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && key) { e.preventDefault(); const b = curEl.getBoundingClientRect(); nodeMenu(key, { clientX: b.left + 40, clientY: b.bottom }); }
@@ -1308,80 +1551,23 @@
       { group: 'DB', keys: 'Ctrl+Shift+S', label: __('Sorguyu yeni bir kayıt olarak kaydet (ad, klasör, bağlantı)') },
       { group: 'DB', keys: 'Ctrl+Space', label: __('Tablo ve sütun tamamlama') },
       { group: 'DB', keys: 'Ctrl+/', label: __('Satırları yorum yap / aç') },
+      { group: 'DB', keys: 'Ctrl+L', label: __('Yürütme planını göster') },
+      { group: 'DB', keys: 'Shift+Alt+F', label: __('SQL’i biçimlendir') },
+      { group: 'DB', keys: 'F2 / Enter', label: __('Tablo verisinde hücreyi düzenle (Shift+Enter: büyük düzenleyici)') },
+      { group: 'DB', keys: 'Alt+Insert / Ctrl+Delete', label: __('Tablo verisinde satır ekle / sil') },
+      { group: 'DB', keys: 'Ctrl+0', label: __('Tablo verisinde hücreyi NULL yap') },
       { group: 'DB', keys: 'Ctrl+Shift+K', label: __('Seçili sorguyu yapay zekâya sor (varsayılan: Claude ya da Codex)') },
       { group: 'DB', keys: 'Ctrl+Alt+N', label: __('Yeni bağlantı') },
       { group: 'DB', keys: 'Ctrl+C / Ctrl+Shift+C', label: __('Sonuç tablosunda seçimi kopyala / başlıklarla kopyala') },
     );
   } catch (_) {}
 
-  /* ---------------- shared with the IDE's DB panel (idedb.js) ---------------- */
-  // result grid events for a grid rendered outside #dbView (same behaviour as the handlers in bind())
-  function bindGrid(root) {
-    root.addEventListener('mousedown', e => {
-      const rz = e.target.closest('[data-rz]'); if (rz && e.detail === 1) { resizeCol(e, +rz.dataset.rz); return; }
-      if (e.button !== 0) return;
-      const grid = e.target.closest('.db-grid'); if (!grid || !grid._r) return;
-      const r = grid._r;
-      const hc = e.target.closest('.db-hc');
-      if (hc) { const j = +hc.dataset.col; r.sel = e.shiftKey && r.sel ? { ...r.sel, c1: j, r0: 0, r1: r.shown - 1 } : { r0: 0, r1: r.shown - 1, c0: j, c1: j }; paintRows(grid); updateSelInfo(grid); return; }
-      const row = e.target.closest('.db-gr'); if (!row) return;
-      const i = +row.dataset.r, cellEl = e.target.closest('.db-c');
-      if (!cellEl) r.sel = e.shiftKey && r.sel ? { ...r.sel, r1: i, c0: 0, c1: r.columns.length - 1 } : { r0: i, r1: i, c0: 0, c1: r.columns.length - 1 };
-      else { const j = +cellEl.dataset.c; r.sel = e.shiftKey && r.sel ? { ...r.sel, r1: i, c1: j } : { r0: i, r1: i, c0: j, c1: j }; }
-      paintRows(grid); updateSelInfo(grid);
-      grid.focus({ preventScroll: true });
-    });
-    root.addEventListener('keydown', e => { const grid = e.target.closest && e.target.closest('.db-grid'); if (grid && grid._r) gridKey(grid, e); });
-    root.addEventListener('dblclick', e => {
-      const cell = e.target.closest('.db-c'); if (cell) { const grid = cell.closest('.db-grid'); viewCell(grid._r, +cell.parentElement.dataset.r, +cell.dataset.c); return; }
-      const rz = e.target.closest('[data-rz]'); if (rz) autoFit(rz.closest('.db-grid'), +rz.dataset.rz);
-    });
-    root.addEventListener('contextmenu', async e => {
-      const cell = e.target.closest('.db-c'); if (!cell) return;
-      e.preventDefault();
-      const grid = cell.closest('.db-grid'), r = grid._r, i = +cell.parentElement.dataset.r, j = +cell.dataset.c;
-      const s = selRange(r);
-      if (!s || i < s.r0 || i > s.r1 || j < s.c0 || j > s.c1) { r.sel = { r0: i, r1: i, c0: j, c1: j }; paintRows(grid); updateSelInfo(grid); }
-      const a = await menu(e.clientX, e.clientY, [
-        ['cell', __('Kopyala'), 'fa-copy', false, 'Ctrl+C'], ['cellh', __('Başlıklarla kopyala'), 'fa-copy'], ['json', __('JSON olarak kopyala'), 'fa-code'], ['ins', __('INSERT olarak kopyala'), 'fa-plus'],
-        '-', ['view', __('Değeri görüntüle'), 'fa-expand'], ['col', __('Sütun adını kopyala'), 'fa-heading'], ['fit', __('Sütunu sığdır'), 'fa-arrows-left-right'],
-      ]);
-      const rows = fn => { const sv = r.sel, x = selRange(r); r.sel = { r0: x.r0, r1: x.r1, c0: 0, c1: r.columns.length - 1 }; fn(); r.sel = sv; };
-      if (a === 'cell') copySel(r, false);
-      else if (a === 'cellh') copySel(r, true);
-      else if (a === 'json') rows(() => copyRowsJson(r));
-      else if (a === 'ins') rows(() => copyRowsInsert(r, grid._t));
-      else if (a === 'view') viewCell(r, i, j);
-      else if (a === 'col') copyText(r.columns[j].name, __('Sütun adı kopyalandı'));
-      else if (a === 'fit') autoFit(grid, j);
-    });
-  }
-  async function fetchMore(r, all) {
-    const want = all ? r.fetched : Math.min(r.fetched, r.shown + SHOW_STEP);
-    while (r.rows.length < want) {
-      const res = await inv('db:rows', r.id, r.rows.length, Math.min(20000, want - r.rows.length));
-      if (res.error) { toast(__('Satırlar alınamadı'), res.error); break; }
-      if (!res.rows.length) break;
-      for (const row of res.rows) r.rows.push(row);
-    }
-    r.shown = Math.min(want, r.rows.length);
-  }
-  async function exportResult(r, sep, name) {
-    const res = await inv('db:exportCsv', r.id, { sep, name });
-    if (res.canceled) return;
-    if (res.error) { toast(__('Dışa aktarılamadı'), res.error); return; }
-    toast(__('CSV kaydedildi'), (res.truncated ? __('{n} satır (toplam {total}; bellek sınırı nedeniyle tamamı değil)', { n: fmtN(res.rows), total: fmtN(res.total) }) : __('{n} satır', { n: fmtN(res.rows) })) + ` · ${res.file}`);
-  }
-  // DB mode with this node (or this SQL) in front
+  /* ---------------- shared with the other files ---------------- */
+  // DB mode with this SQL in front (an agent's query, a schema compare script)
   async function openInDbMode(o = {}) {
     setMode('db');
     if (window.dbMode) await window.dbMode.show();
-    if (o.sql != null) { openSql(o.sql, o.connId, o.db, o.title || __("IDE'den")); return; }
-    if (!o.key) return;
-    const n = parseKey(o.key);
-    if (n.t === 'o' && (n.kind === 'tables' || n.kind === 'views') && o.key.split(':').length <= 6) { await nodeAction('top', o.key); return; }
-    if (n.t === 'c' && !(D.live[n.id] && D.live[n.id].status === 'ok')) await connect(n.id);
-    else { const t = addTab({ connId: n.id, db: n.db || undefined, silent: true }); activateTab(t.id); }
+    if (o.sql != null) openSql(o.sql, o.connId, o.db, o.title);
   }
   window.dbApi = {
     TYPE_NAME, CM_MODE, isMy, qi, full, topSql, selectSql, execSql, parseKey,
@@ -1389,14 +1575,24 @@
     setLive(id, patch) { D.live[id] = Object.assign(D.live[id] || {}, patch); renderTree(); },
     async load() { await loadConns(); renderTree(); return D.conns; },
     connect, toggle, columnsOf, nodeAction: (a, key) => (a === 'refresh' || a === 'connect' || a === 'disconnect' || a === 'edit' ? nodeAction(a, key) : null),
-    isOpen: key => D.open.has(key), treeHtml, watchTree(fn) { treeWatchers.add(fn); return () => treeWatchers.delete(fn); },
+    isOpen: key => D.open.has(key), treeHtml,
+    // the other tab kinds (dbdata.js, dbdesign.js, dbactivity.js, dber.js)
+    // a table changed in one tab: its other tabs follow (unsaved edits there are left alone)
+    tableChanged(src, oldName) {
+      for (const t of D.tabs) {
+        if (t === src || t.kind === 'sql' || t.connId !== src.connId || t.db !== src.db || t.obj.schema !== src.obj.schema || !oldName || t.obj.name !== oldName) continue;
+        t.obj.name = src.obj.name; t.title = src.obj.name;
+        const p = panes()[t.kind]; if (t.el && p.reload && !(p.dirty && p.dirty(t))) p.reload(t);
+      }
+    },
+    openPane, paneCall, objectsChanged, renderTabs, renderStatus, closeTab, saveState, cellText, isActive: t => cur() === t, paint: g => { if (g && g._r) paintRows(g); },
     editConn, menu, modal, askPassword, statementAt, copyText, copySel,
-    renderGrid, bindGrid, fetchMore, exportResult, openInDbMode,
+    renderGrid, openInDbMode,
     runActive: () => run(), // the open tab's query (an agent's show_query, agentapi.js)
     // query history and saved queries (dbhistory.js)
     openSql, activateTab, filter: () => D.filter,
-    insertSql(s) { cm.replaceSelection(s); cm.focus(); },
-    curTab() { const t = cur(); return t && { id: t.id, title: t.title, connId: t.connId, db: t.db, savedId: t.savedId || '', sql: t.doc.getValue() }; },
+    insertSql(s) { if (cur().kind !== 'sql') { openSql(s); return; } cm.replaceSelection(s); cm.focus(); },
+    curTab() { const t = cur(); return t && t.kind === 'sql' && { id: t.id, title: t.title, connId: t.connId, db: t.db, savedId: t.savedId || '', sql: t.doc.getValue() }; },
     tabBySaved: id => { const t = D.tabs.find(x => x.savedId === id); return t ? t.id : null; },
     bindTab(tabId, savedId, title) { const t = D.tabs.find(x => x.id === tabId); if (t) { t.savedId = savedId; t.title = title || t.title; renderTabs(); saveState(); } },
     // a saved query renamed (name) or deleted (null): its open tabs follow
@@ -1446,12 +1642,12 @@
           renderTree();
           activateTab(D.active);
           const t = cur(); const c = t && conn(t.connId);
-          if (c) connect(c.id, true);
+          if (c) connect(c.id, true).then(ok => { if (ok) { D.open.add('c:' + c.id); openDefault(c.id); renderTree(); } });
         })();
         return initP;
       }
       await initP;
-      requestAnimationFrame(() => { cm.refresh(); const g = view.querySelector('.db-grid'); if (g) paintRows(g); });
+      requestAnimationFrame(() => { cm.refresh(); view.querySelectorAll('.db-grid').forEach(paintRows); });
       loadConns().then(() => { renderConn(); renderTabs(); });
     },
     hide() {

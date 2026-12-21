@@ -80,7 +80,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "VoxStorm",
-      "artifactName": "VoxStorm-Setup-${version}.${ext}"
+      "artifactName": "VoxStorm-Setup-${version}.${ext}",
+      "include": "scripts/installer.nsh"
     },
     "portable": {
       "artifactName": "VoxStorm-Portable-${version}.${ext}"
@@ -107,7 +108,29 @@
       "identity": "-",
       "hardenedRuntime": false,
       "darkModeSupport": true,
-      "artifactName": "VoxStorm-${version}-mac-${arch}.${ext}"
+      "artifactName": "VoxStorm-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Text",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.text",
+              "public.source-code",
+              "public.data"
+            ]
+          },
+          {
+            "CFBundleTypeName": "Folder",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.folder"
+            ]
+          }
+        ]
+      }
     },
     "dmg": {
       "title": "VoxStorm ${version}"
@@ -133,7 +156,11 @@
       "maintainer": "mrekay <63546213+mrekay@users.noreply.github.com>",
       "synopsis": "Claude Code ve Codex oturumlarını tek pencereden yönet",
       "artifactName": "VoxStorm-${version}-linux-${arch}.${ext}",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "mimeTypes": [
+        "text/plain",
+        "inode/directory"
+      ]
     },
     "deb": {
       "depends": [

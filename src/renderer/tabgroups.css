@@ -18,10 +18,10 @@
 .tgroup.collapsed .tg-b.n,.tgroup.collapsed .tg-b.run{background:rgba(0,0,0,.22);color:#fff}
 .tgroup.collapsed .tg-b .dot.running{background:#fff}
 .tg-chip.drop-in{outline:2px dashed var(--g);outline-offset:2px}
-#tabs .tab.tsel{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--fg)}
-#tabs .tab.dragging{opacity:.45}
-#tabs .tab.drop-before{box-shadow:inset 3px 0 0 var(--accent)}
-#tabs .tab.drop-after{box-shadow:inset -3px 0 0 var(--accent)}
+.sess-tabs .tab.tsel{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--fg)}
+.sess-tabs .tab.dragging{opacity:.45}
+.sess-tabs .tab.drop-before{box-shadow:inset 3px 0 0 var(--accent)}
+.sess-tabs .tab.drop-after{box-shadow:inset -3px 0 0 var(--accent)}
 .tg-sw{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--g);flex:none;margin-right:8px;vertical-align:middle}
 .ide-menu .tg-colors{display:flex;flex-wrap:wrap;gap:6px;padding:6px 10px 4px}
 .ide-menu .tg-colors .tg-sw{width:18px;height:18px;padding:0;margin:0;border:2px solid transparent;border-radius:50%;background:var(--g);display:block}

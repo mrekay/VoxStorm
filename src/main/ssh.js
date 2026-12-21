@@ -735,23 +735,36 @@ module.exports = function registerSsh({ ipcMain, dialog, getWin, send, sendTo, D
     agentConns.set(h.id, x);
     return x.ready;
   }
-  async function agentExec(hostId, cmd, { stdin, timeout = 120000, maxBytes = 1024 * 1024 } = {}) {
+  // onData(isErr, chunk): the output as it arrives; onStart(stop): stop() ends the command (code -3) — agentsshwatch.js;
+  // kill(order): ends the process on the server, on stop and on timeout; aux: a helper command of kill — agentsshstop.js
+  async function agentExec(hostId, cmd, { stdin, timeout = 120000, maxBytes = 1024 * 1024, onData, onStart, kill, aux } = {}) {
     const h = hostById(hostId);
     if (!h || h.kind !== 'ssh') throw new Error(__('Sunucu bulunamadı.'));
     if (h.aiAccess === 'deny') throw new Error(__('Bu sunucu ajanlara kapalı.'));
     const c = await agentClient(h);
     const x = agentConns.get(h.id) || { busy: 0 };
     x.busy++; x.last = Date.now();
+    const live = x.live || (x.live = []), me = {};
+    const order = () => { const i = live.indexOf(me); return i < 0 ? null : { i: i + 1, n: live.length }; };
+    if (!aux) live.push(me);
     try {
       return await new Promise((resolve, reject) => {
         c.exec(cmd, (err, stream) => {
           if (err) { reject(new Error(__('Komut başlatılamadı: {msg}', { msg: err.message }))); return; }
-          const out1 = [], out2 = []; let n1 = 0, n2 = 0, done = false, cut = false;
+          const out1 = [], out2 = []; let n1 = 0, n2 = 0, done = false, cut = false, ending = 0;
           const fin = code => {
             if (done) return; done = true; clearTimeout(t);
-            resolve({ code, cut, stdout: Buffer.concat(out1).toString('utf8'), stderr: Buffer.concat(out2).toString('utf8') });
+            resolve({ code: ending || code, cut, stdout: Buffer.concat(out1).toString('utf8'), stderr: Buffer.concat(out2).toString('utf8') });
           };
-          const t = setTimeout(() => { try { stream.signal('KILL'); } catch (_) {} try { stream.close(); } catch (_) {} fin(-2); }, timeout);
+          const halt = async code => {
+            if (done || ending) return;
+            ending = code;
+            if (kill) await kill(order).catch(() => {});
+            try { stream.signal('KILL'); } catch (_) {} try { stream.close(); } catch (_) {} fin(code);
+          };
+          const t = setTimeout(() => halt(-2), timeout);
+          if (onData) { stream.on('data', d => { if (!done) onData(false, d); }); stream.stderr.on('data', d => { if (!done) onData(true, d); }); }
+          if (onStart) onStart(() => halt(-3));
           stream.on('data', d => { n1 += d.length; if (n1 <= maxBytes) out1.push(d); else cut = true; });
           stream.stderr.on('data', d => { n2 += d.length; if (n2 <= maxBytes / 4) out2.push(d); });
           stream.on('exit', code => { stream.exitCode = code; });
@@ -759,15 +772,15 @@ module.exports = function registerSsh({ ipcMain, dialog, getWin, send, sendTo, D
           if (typeof stdin === 'string' && stdin) stream.end(stdin); else stream.end();
         });
       });
-    } finally { x.busy--; x.last = Date.now(); }
+    } finally { x.busy--; x.last = Date.now(); if (!aux) live.splice(live.indexOf(me), 1); }
   }
   // SFTP for agents: 'get' copies remote -> local, 'put' local -> remote
-  async function agentSftp(hostId, op, local, remote) {
+  async function agentSftp(hostId, op, local, remote, step) {
     const h = hostById(hostId);
     if (!h || h.kind !== 'ssh' || h.aiAccess === 'deny') throw new Error(__('Sunucu bulunamadı.'));
     const c = await agentClient(h);
     const sf = await new Promise((res, rej) => c.sftp((e, x) => (e ? rej(e) : res(x))));
-    try { await new Promise((res, rej) => (op === 'put' ? sf.fastPut : sf.fastGet).call(sf, op === 'put' ? local : remote, op === 'put' ? remote : local, e => (e ? rej(e) : res()))); }
+    try { await new Promise((res, rej) => (op === 'put' ? sf.fastPut : sf.fastGet).call(sf, op === 'put' ? local : remote, op === 'put' ? remote : local, { step: (n, _c, total) => { if (step) step(n, total); } }, e => (e ? rej(e) : res()))); }
     finally { try { sf.end(); } catch (_) {} }
   }
   // what an agent may see: no host name, user, port or secret

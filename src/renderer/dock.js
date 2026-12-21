@@ -13,8 +13,9 @@
    - Drag a tab, a group header or an activity icon: over a group a compass offers top / bottom /
      left / right (split) and center (tab); the helper in the middle of the terminal docks it to a
      side as a full-height panel or under the others; dropping on an activity bar adds it to that side.
-   - Fold: a group folds to its header line and stays where it is, pinned (click the header or its
-     chevron); the other groups of the column take the room.
+   - The × of the top group hides the whole side (nothing is closed; an icon brings it back); the ×
+     of the others closes that view.
+   - Fold (not the top group): a click on the header folds a group to its header line, another opens it.
    - Right-click a tab, a group header or an icon: full height, fold, move, close, pin, reset.
 
    State: CFG.settings.ui.dock = { left: SIDE, right: SIDE, hidden: [view], auto: [view] }
@@ -37,7 +38,6 @@ const DOCK_VIEWS = {
 const IDE_DOCK_VIEWS = {
   ifiles: { el: '#ideFiles', name: __('Dosyalar'), icon: 'fa-regular fa-folder', side: 'left', size: 3 },
   isearch: { el: '#psearch', name: __('Projede ara'), short: __('Ara'), icon: 'fa-solid fa-magnifying-glass', side: 'left', size: 2 },
-  idb: { el: '#idbSide', name: __('Veritabanı'), short: 'DB', icon: 'fa-solid fa-database', side: 'left', size: 2 },
   iftp: { el: '#iftpSide', name: __('Deployment (FTP / SFTP)'), short: __('Deployment'), icon: 'fa-solid fa-cloud-arrow-up', side: 'right', size: 2 },
   iplug: { el: '#plugSideIde', name: __('Eklentiler'), icon: 'fa-solid fa-puzzle-piece', side: 'left', size: 1.5, avail: el => !!el && !el.hidden },
 };
@@ -50,7 +50,7 @@ const DOCK_CTX = {
   ide: {
     key: 'ide', root: '#ideBody', center: '#ideView .editor', cfg: 'ideDock', views: IDE_DOCK_VIEWS, plugins: false,
     ids: { left: 'ideLeftCol', right: 'ideRightCol', lrail: 'ideLeftRail', rrail: 'ideRightRail', park: 'ideDockPark', peek: 'ideDockPeek' },
-    W: { left: 270, right: 300 }, def: { left: [['ifiles', 'isearch', 'idb'], ['iplug']], right: [] },
+    W: { left: 270, right: 300 }, def: { left: [['ifiles', 'isearch'], ['iplug']], right: [] },
   },
 };
 let DK = DOCK_CTX.claude; // the dock of the mode in view (dockUse)
@@ -87,7 +87,7 @@ function dockDefault() {
 function dockState() {
   const raw = (CFG && CFG.settings.ui && CFG.settings.ui[DK.cfg]) || null;
   const D = raw ? JSON.parse(JSON.stringify(raw)) : dockDefault();
-  const seen = new Set();
+  const seen = new Set(['idb']); // the IDE had a database panel before 1.4: old layouts still name it
   D.hidden = (Array.isArray(D.hidden) ? D.hidden : []).filter(k => typeof k === 'string' && !seen.has(k) && seen.add(k));
   for (const s of DOCK_SIDES) {
     const sd = D[s] = Object.assign({ open: true, cols: [] }, D[s] || {});
@@ -102,6 +102,8 @@ function dockState() {
   // views never placed (a new plugin, a first start): a group of their own on their default side
   for (const k of dockKnown()) if (!seen.has(k)) { seen.add(k); dockAddGroup(D, k, dockInfo(k).side, 'end'); }
   D.auto = [...new Set(Array.isArray(D.auto) ? D.auto : [])].filter(k => dockFind(D, k));
+  // the top panel of a column never folds
+  for (const s of DOCK_SIDES) D[s].cols.forEach(c => { const g = dockTopGroup(D, c); if (g) g.folded = false; });
   return D;
 }
 function dockSave(D) { DOCK_SIG = ''; const ctx = DK; return setCfg({ settings: { ui: { [ctx.cfg]: D } } }).then(() => { if (ctx.key === 'ide') dockIdeExSync(D); applyPanels(); }); }
@@ -133,6 +135,8 @@ function dockShowing(D, k) {
   return !!(f && f.group.active === k && !f.group.folded && D[f.side].open);
 }
 const dockDocked = (D, k) => dockAvail(k) && !D.auto.includes(k);
+// the first group of a column that is on screen: it does not fold and its × hides the whole side
+const dockTopGroup = (D, c) => c.groups.find(g => g.views.some(k => dockDocked(D, k)));
 
 /* ---------- render ---------- */
 function applyPanels() {
@@ -168,7 +172,7 @@ function dockRender(D) {
       const col = document.createElement('div');
       col.className = 'dock-col'; col.style.width = c.w + 'px'; col.dataset.side = side; col.dataset.ci = ci;
       const maxed = c.max && groups.some(x => x.g.views.includes(c.max));
-      const isMin = x => (maxed ? !x.g.views.includes(c.max) : x.g.folded);
+      const isMin = x => maxed ? !x.g.views.includes(c.max) : x.g.folded;
       groups.forEach((x, n) => {
         if (n && !isMin(x) && !isMin(groups[n - 1])) { const sp = document.createElement('div'); sp.className = 'dg-split'; sp.dataset.side = side; sp.dataset.ci = ci; sp.dataset.gi = x.gi; col.appendChild(sp); }
         const active = x.views.includes(x.g.active) ? x.g.active : x.views[0];
@@ -183,9 +187,9 @@ function dockRender(D) {
           if (x.g.fixed) sec.dataset.fixed = '1'; else if (!maxed) sec.style.flex = '0 0 auto';
         }
         const tabs = x.views.map(k => { const inf = dockInfo(k); return `<button class="dg-tab ${k === active ? 'on' : ''}" draggable="true" data-dview="${dockEsc(k)}" title="${dockEsc(inf.name)}"><i class="${dockEsc(inf.icon)}"></i><span>${dockEsc(x.views.length > 1 ? inf.short : inf.name)}</span><b class="dg-n" data-badge="${dockEsc(k)}" hidden></b></button>`; }).join('');
-        sec.innerHTML = `<header class="dg-head" draggable="true" data-dview="${dockEsc(active)}"><button class="dg-fold" data-dfold="${dockEsc(active)}" title="${dockEsc(min ? __('Aç') : __('Katla (yerinde kalır)'))}" aria-expanded="${!min}"><i class="fa-solid fa-chevron-${min ? 'right' : 'down'}"></i></button><div class="dg-tabs ${x.views.length > 1 ? 'multi' : ''}">${tabs}</div><span class="dg-acts"><button class="ghost icon dg-more" data-dmore="1" title="${dockEsc(__('Diğer işlemler'))}" aria-label="${dockEsc(__('Diğer işlemler'))}"><i class="fa-solid fa-ellipsis"></i></button>`
+        sec.innerHTML = `<header class="dg-head" draggable="true" data-dview="${dockEsc(active)}"><div class="dg-tabs ${x.views.length > 1 ? 'multi' : ''}">${tabs}</div><span class="dg-acts"><button class="ghost icon dg-more" data-dmore="1" title="${dockEsc(__('Diğer işlemler'))}" aria-label="${dockEsc(__('Diğer işlemler'))}"><i class="fa-solid fa-ellipsis"></i></button>`
           + `<button class="ghost icon" data-dpin="${dockEsc(active)}" title="${dockEsc(__('Sabitlendi · otomatik gizlemek için tıkla'))}"><i class="fa-solid fa-thumbtack dg-pin-on"></i></button>`
-          + `<button class="ghost icon" data-dclose="${dockEsc(active)}" title="${dockEsc(__('Kapat'))}"><i class="fa-solid fa-xmark"></i></button></span></header><div class="dg-body"></div>`;
+          + `<button class="ghost icon" ${n ? `data-dclose="${dockEsc(active)}" title="${dockEsc(__('Kapat'))}"` : `data-dhide="${side}" title="${dockEsc(__('Paneli gizle'))}"`}><i class="fa-solid fa-xmark"></i></button></span></header><div class="dg-body"></div>`;
         const body = sec.querySelector('.dg-body');
         // (look the elements up before moving them: the group is not in the page yet)
         const els = x.views.map(k => [k, dockInfo(k).el]);
@@ -227,27 +231,26 @@ function dockFit() {
     sec.style.minHeight = (sec.querySelector('.dg-head').offsetHeight + v.scrollHeight) + 'px';
   });
 }
-/* a narrow group header: its buttons go into a "⋯" menu so the tab names stay readable */
+/* a narrow group header: the view's own buttons go into a "⋯" menu so the tab names stay readable; pin and × stay */
 let DOCK_RO = null;
 function dockNarrow(head) {
   if (!head.isConnected || !head.clientWidth) return; // a hidden group is measured when it shows again
-  const overflow = () => [...head.querySelectorAll('.dg-tab span')].reduce((a, s) => a + Math.max(0, s.scrollWidth - s.clientWidth), 0);
-  if (head.classList.contains('dg-narrow')) {
-    if (head.clientWidth >= +head.dataset.need) { head.classList.remove('dg-narrow'); dockNarrow(head); }
-    return;
-  }
-  const o = overflow();
-  if (o > 0 && head.querySelector('.ph-acts button, .dg-acts button:not(.dg-more)')) {
-    head.dataset.need = head.clientWidth + o + 4;
-    head.classList.add('dg-narrow');
-  }
+  const spans = [...head.querySelectorAll('.dg-tab span')];
+  const title = short => spans.forEach(s => { const i = dockInfo(s.parentElement.dataset.dview); if (spans.length === 1) s.textContent = short ? i.short : i.name; });
+  const cut = () => spans.reduce((a, s) => a + Math.max(0, s.scrollWidth - s.clientWidth), 0);
+  // start wide and give up as little as needed: full title, short title, then the buttons in the menu
+  head.classList.remove('dg-narrow');
+  title(false);
+  if (!cut()) return;
+  title(true);
+  if (cut() && head.querySelector('.ph-acts button')) head.classList.add('dg-narrow');
 }
 function dockWatchHeads() {
   if (!DOCK_RO) DOCK_RO = new ResizeObserver(list => list.forEach(x => dockNarrow(x.target)));
   document.querySelectorAll('.dg-head').forEach(h => { if (!h.dataset.ro) { h.dataset.ro = '1'; DOCK_RO.observe(h); } requestAnimationFrame(() => dockNarrow(h)); });
 }
 // the hidden buttons of a narrow header, as menu items (shown in the shared #ideMenu)
-const dockMoreBtns = head => [...head.querySelectorAll('.ph-acts button, .dg-acts button:not(.dg-more)')].filter(b => !b.hidden && !b.disabled);
+const dockMoreBtns = head => [...head.querySelectorAll('.ph-acts button')].filter(b => !b.hidden && !b.disabled);
 function dockMoreHtml(ctx, it) {
   return dockMoreBtns(ctx.head).map((b, i) => {
     const ic = b.querySelector('i'), label = b.getAttribute('title') || b.getAttribute('aria-label') || b.textContent.trim();
@@ -328,6 +331,7 @@ function dockFold(k) {
   dockUse();
   const D = dockState(), f = dockFind(D, k); if (!f) return;
   const max = f.group.views.includes(f.col.max);
+  if (!f.col.max && dockTopGroup(D, f.col) === f.group) return;
   if (f.col.max) f.col.max = ''; // folding out of full height: back to the normal layout
   f.group.folded = max ? false : !f.group.folded;
   return dockSave(D);
@@ -507,7 +511,7 @@ function dockMenuHtml(ctx, it, sep) {
   if (!f) return it('dshow', 'fa-solid fa-eye', __('{name} göster', { name: dockEsc(dockInfo(ctx.view).name) })) + sep + it('dreset', 'fa-solid fa-rotate-left', dockEsc(__('Varsayılan düzene dön')));
   const sd = D[f.side], max = f.group.views.includes(f.col.max), auto = D.auto.includes(ctx.view);
   return it('dmax', 'fa-solid ' + (max ? 'fa-down-left-and-up-right-to-center' : 'fa-up-right-and-down-left-from-center'), dockEsc(max ? __('Eski boyutuna döndür') : __('Tam boy')))
-    + it('dfold', 'fa-solid ' + (f.group.folded ? 'fa-chevron-down' : 'fa-chevron-up'), dockEsc(f.group.folded ? __('Aç') : __('Katla (yerinde kalır)')))
+    + (!f.col.max && dockTopGroup(D, f.col) === f.group ? '' : it('dfold', 'fa-solid ' + (f.group.folded ? 'fa-chevron-down' : 'fa-chevron-up'), dockEsc(f.group.folded ? __('Aç') : __('Katla (yerinde kalır)'))))
     + it('dmove', 'fa-solid ' + (f.side === 'left' ? 'fa-arrow-right' : 'fa-arrow-left'), dockEsc(f.side === 'left' ? __('Sağ panele taşı') : __('Sol panele taşı')))
     + it('dclose', 'fa-solid fa-xmark', dockEsc(__('Kapat')))
     + sep + it('dpin', 'fa-solid ' + (auto ? 'fa-thumbtack' : 'fa-thumbtack-slash'), dockEsc(auto ? __('Sabitle (yerine geri koy)') : __('Otomatik gizle')))
@@ -534,12 +538,12 @@ function bindDock() {
   document.addEventListener('click', e => {
     const more = e.target.closest('[data-dmore]');
     if (more) { e.stopImmediatePropagation(); const r = more.getBoundingClientRect(); openIdeMenu({ preventDefault() {}, clientX: r.left, clientY: r.bottom + 2 }, { kind: 'dockmore', head: more.closest('.dg-head') }); return; }
-    const b = e.target.closest('[data-dact],[data-dpin],[data-dclose],[data-dfold],.dg-tab') || (e.target.closest('.dg-head') && !e.target.closest('button,.ph-acts') ? e.target.closest('.dg-head') : null);
+    const b = e.target.closest('[data-dact],[data-dpin],[data-dclose],[data-dhide],.dg-tab') || (e.target.closest('.dg-head') && !e.target.closest('button,.ph-acts') ? e.target.closest('.dg-head') : null);
     if (!b) return;
     e.stopImmediatePropagation();
     const grp = b.closest('.dock-group:not(.dg-peek)');
     const single = !!grp && !grp.querySelector('.dg-tabs.multi') && (b.classList.contains('dg-tab') || b.classList.contains('dg-head'));
-    if (b.dataset.dfold) dockFold(b.dataset.dfold);
+    if (b.dataset.dhide) dockToggleSide(b.dataset.dhide);
     else if (single) dockFold(b.dataset.dview);
     else if (b.dataset.dact) dockActivate(b.dataset.dact);
     else if (b.dataset.dpin) dockPin(b.dataset.dpin);
@@ -607,9 +611,9 @@ function dockIdeExplorer(on) {
   else if (!f && on) showPanel('ifiles');
   if (prev.key !== 'ide' && typeof S !== 'undefined' && S.mode !== 'ide') dockUse('claude');
 }
-// show one of the IDE explorer views (files / search / db)
+// show one of the IDE explorer views (files / search / ftp)
 function dockIdeShow(view) {
-  const k = { files: 'ifiles', search: 'isearch', db: 'idb', ftp: 'iftp' }[view] || view;
+  const k = { files: 'ifiles', search: 'isearch', ftp: 'iftp' }[view] || view;
   dockUse('ide');
   return showPanel(k);
 }

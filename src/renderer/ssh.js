@@ -113,9 +113,9 @@
     const el = document.getElementById('sshTabs'); if (!el) return;
     el.innerHTML = X.tabs.map(t => {
       const h = host(t.hostId);
-      const st = t.status === 'ok' ? 'ok' : t.status === 'connecting' ? 'busy' : 'off';
+      const st = t.status === 'ok' ? 'ok' : t.status === 'connecting' ? 'busy' : t.status === 'idle' ? 'idle' : 'off';
       return `<div class="ssh-tab${t.id === X.active ? ' on' : ''} db-c-${(h && h.color) || 'none'}" data-stab="${t.id}" role="tab" aria-selected="${t.id === X.active}" title="${esc(hostAddr(h))}">
-        <span class="ssh-dot ${st}"></span>${t.kind === 'log' ? '<i class="fa-solid fa-file-lines ssh-lgi"></i>' : ''}<span class="ssh-tt">${esc(t.title)}</span>
+        <span class="ssh-dot ${st}"></span>${t.kind === 'log' ? '<i class="fa-solid fa-file-lines ssh-lgi"></i>' : t.kind === 'agent' ? '<i class="fa-solid fa-robot ssh-lgi"></i>' : ''}<span class="ssh-tt">${esc(t.title)}</span>
         <button class="ssh-tx" data-sclose="${t.id}" title="${esc(__('Kapat'))}" aria-label="${esc(__('Sekmeyi kapat'))}"><i class="fa-solid fa-xmark"></i></button></div>`;
     }).join('') + `<button class="ssh-tadd" data-act="pickHost" title="${esc(__('Yeni oturum'))}" aria-label="${esc(__('Yeni oturum'))}"><i class="fa-solid fa-plus"></i></button>`;
     const body = document.getElementById('sshBody');
@@ -1307,10 +1307,11 @@
     return r;
   }
   window.sshMode = {
-    // used by sshlog.js: log tabs live in this tab strip
+    // used by sshlog.js and sshagent.js: their tabs live in this tab strip
     logHooks: {
       host: id => host(id), label: h => hostLabel(h), connect: connectHost,
-      add(t) { X.tabs.push(t); document.getElementById('sshBody').appendChild(t.el); activate(t.id); renderHosts(); },
+      // quiet: don't switch to it (unless there is no other tab)
+      add(t, quiet) { X.tabs.push(t); document.getElementById('sshBody').appendChild(t.el); if (quiet && tab(X.active)) { t.el.hidden = true; renderTabs(); } else activate(t.id); renderHosts(); },
       update() { renderTabs(); renderHosts(); },
       activate: id => activate(id), close: id => closeTab(id), tabs: () => X.tabs,
       async ready() { if (!X.built) await window.sshMode.show(); if (!X.hosts.length) { await loadHosts(); renderHosts(); } },
@@ -1339,6 +1340,7 @@
         loadHosts().then(renderHosts);
         requestAnimationFrame(() => { const t = curTab(); if (t) { fitTerm(t); if (t.view === 'term') t.term.focus(); } });
       }
+      if (window.sshAgent) window.sshAgent.sync();
     },
     hide() { closeCtx(); saveState(); },
   };

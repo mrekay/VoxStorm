@@ -43,6 +43,44 @@ module.exports = function registerIde({ ipcMain, shell, insideProject, isProject
     return { files, complete };
   });
 
+  /* names declared in the project, for completion (renderer/complete.js): [{ n: name, k: 'f' function | 'm' method |
+     'c' class | 'v' constant, f: language family, p: file name }]. A quick scan by line patterns, not a parser. */
+  const FAM = { js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', ts: 'js', tsx: 'js', vue: 'js', php: 'php', inc: 'php', phtml: 'php', py: 'py', go: 'go', rs: 'rs', java: 'jvm', kt: 'jvm', cs: 'cs', c: 'c', h: 'c', cpp: 'c', hpp: 'c', cc: 'c', dart: 'dart' };
+  const MOD = '(?:(?:public|private|protected|internal|static|final|abstract|async|override|virtual|readonly|export|default|pub|suspend|open)\\s+)*';
+  const DECL = {
+    js: [['f', /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)/], ['f', /^(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|\w+\s*=>)/], ['v', /^export\s+(?:const|let|var)\s+(\w+)/], ['c', /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|enum|type)\s+([A-Z]\w*)/], ['m', /^\s+(?:static\s+)?(?:async\s+)?(?!if\b|for\b|while\b|switch\b|catch\b|function\b|return\b|constructor\b)(\w+)\s*\([^()]*\)\s*\{\s*$/]],
+    php: [['c', /^\s*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)/], ['m', /^\s*(?:(?:abstract|final|static|public|private|protected)\s+)+function\s*&?\s*(\w+)/], ['f', /^\s*function\s*&?\s*(\w+)/], ['v', /^\s*(?:(?:public|private|protected|final)\s+)*const\s+(?:\w+\s+)?(\w+)\s*=/], ['v', /^\s*define\(\s*['"](\w+)/]],
+    py: [['c', /^\s*class\s+(\w+)/], ['f', /^(?:async\s+)?def\s+(\w+)/], ['m', /^\s+(?:async\s+)?def\s+(\w+)/], ['v', /^([A-Z][A-Z0-9_]{2,})\s*=/]],
+    go: [['m', /^func\s+\([^)]*\)\s*(\w+)/], ['f', /^func\s+(\w+)/], ['c', /^type\s+(\w+)/]],
+    rs: [['f', /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/], ['m', /^\s+(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/], ['c', /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|type)\s+(\w+)/]],
+    other: [['c', new RegExp('^\\s*' + MOD + '(?:data\\s+|sealed\\s+|partial\\s+)?(?:class|interface|struct|enum|record|mixin|object)\\s+(\\w+)')], ['m', new RegExp('^\\s+' + MOD + '(?!return\\b|new\\b|else\\b|throw\\b|await\\b)(?:fun|[\\w<>\\[\\],.?]+)\\s+(\\w+)\\s*\\([^;]*$')], ['f', /^(?:fun|[\w<>*&:]+)\s+[*&]?(\w+)\s*\([^;]*$/]],
+  };
+  ipcMain.handle('ide:symbols', async (_e, root) => {
+    root = guard(root);
+    const out = [], seen = new Set();
+    let bytes = 0;
+    await walk(root, async f => {
+      const fam = FAM[path.extname(f).slice(1).toLowerCase()];
+      if (!fam || /\.min\.js$/i.test(f)) return;
+      let st; try { st = await fsp.stat(f); } catch (_) { return; }
+      if (st.size > 400 * 1024) return;
+      bytes += st.size;
+      if (bytes > 40 * 1024 * 1024 || out.length >= 20000) return false;
+      let text; try { text = await fsp.readFile(f, 'utf8'); } catch (_) { return; }
+      const pats = DECL[fam] || DECL.other, base = path.basename(f);
+      for (const line of text.split('\n')) {
+        if (line.length > 400) continue;
+        for (const [k, re] of pats) {
+          const m = re.exec(line); if (!m) continue;
+          const key = fam + k + m[1];
+          if (m[1].length > 2 && !seen.has(key)) { seen.add(key); out.push({ n: m[1], k, f: fam, p: base }); }
+          break;
+        }
+      }
+    });
+    return out;
+  });
+
   /* plain-text search across the project; query is literal unless opts.regex */
   ipcMain.handle('ide:search', async (_e, root, query, opts = {}) => {
     root = guard(root);

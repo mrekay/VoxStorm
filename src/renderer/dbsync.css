@@ -14,7 +14,7 @@ html.is-mac .dbs-title{padding-left:84px}
 .dbs-lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);white-space:nowrap}
 .dbs-side select{flex:1;min-width:0;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 6px;font-size:12.5px}
 .dbs-side select[data-f=schema]{flex:.6}
-.dbs-ib{border:1px solid var(--line);background:var(--surface-2);color:var(--fg);border-radius:6px;width:30px;height:28px;display:grid;place-items:center}
+.dbs-ib{padding:0;border:1px solid var(--line);background:var(--surface-2);color:var(--fg);border-radius:6px;width:30px;height:28px;display:grid;place-items:center}
 .dbs-ib:hover{background:var(--hover)}
 .dbs-go{padding:6px 14px}
 .dbs-body{flex:1;min-height:0;display:flex}
@@ -41,7 +41,7 @@ html.is-mac .dbs-title{padding-left:84px}
 .dbs-car{width:16px;flex:none;border:0;background:none;color:var(--muted);padding:0;font-size:9px}
 .dbs-car i{transition:transform .1s}
 .dbs-car.op i{transform:rotate(90deg)}
-.dbs-dir{flex:none;width:26px;height:20px;border-radius:5px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:10.5px;display:grid;place-items:center}
+.dbs-dir{padding:0;flex:none;width:26px;height:20px;border-radius:5px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:10.5px;display:grid;place-items:center}
 .dbs-dir.d-toB{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}
 .dbs-dir.d-toA{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 .dbs-dir.d-skip{color:var(--muted)}

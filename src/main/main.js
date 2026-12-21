@@ -82,6 +82,7 @@ const DEFAULTS = {
     uiLang: '', // interface language: 'auto' | 'tr' | 'en' | 'de' | 'es' | 'fr' (src/i18n)
     name: '', tone: 'samimi', // name: filled from git / GitHub on first launch, else no form of address lang: 'tr', extra: '',
     closeToTray: true, autostart: false, sound: true, welcome: true,
+    explorerMenu: true, // Windows: "VoxStorm ile aç" in Explorer's right-click menu (src/main/openwith.js)
     update: { check: true, auto: true }, // look for new releases on GitHub; download and install them
     soundStyle: 'claudelot', // 'claudelot': the app plays its own chime · 'windows': the system notification sound
     // defaults for every Claude session VoxStorm starts ('' = leave it to Claude Code)
@@ -1203,13 +1204,16 @@ let SSH = null;
 let FTP = null; // IDE deployment: FTP / FTPS / SFTP servers (ftp.js)
 let DB = null;
 let AGENT = null;
+let SSHWATCH = null;
+let HTTP = null;
+let OPENWITH = null;
 const ptyMeta = new Map(); // pty id -> { agent: 'Claude' | 'Codex', cwd } for the AI sessions
 // SSH hosts and databases for Claude / Codex, through VoxStorm (the agent never sees addresses or passwords)
 const agentNotes = new Set();
 function setupAgentLink() {
   AGENT = require('./agentlink')({
     DATA, version: app.getVersion(), openDbSync,
-    getSsh: () => SSH, getDb: () => DB, getFtp: () => FTP,
+    getSsh: () => SSH, getSshWatch: () => SSHWATCH, getHttp: () => HTTP, getDb: () => DB, getFtp: () => FTP,
     enabled: () => config.settings.agentLink !== false,
     sessionInfo: id => {
       const m = ptyMeta.get(id) || { agent: __('Ajan'), cwd: '' };
@@ -1287,6 +1291,7 @@ function showWindow() {
   win.show(); win.focus();
 }
 async function quitFlow() {
+  if (OPENWITH && !(await OPENWITH.canQuit())) return; // unsaved files in the light editor
   const n = ptys.size;
   if (n > 0) {
     if (win && !win.isVisible()) showWindow();
@@ -1325,6 +1330,32 @@ function openDbSync(pre) {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.on('close', () => { config.dbSyncBounds = w.isMaximized() || w.isMinimized() ? w.getNormalBounds() : w.getBounds(); saveConfig(); });
   w.on('closed', () => { if (dbSyncWin === w) dbSyncWin = null; });
+}
+// a project picked in the welcome window, or given from outside (openwith.js): the main window opens it
+function requestOpen(req) {
+  pendingOpen = req && (req.projectId || req.action === 'restoreAll') ? req : null;
+  showWindow();
+  // AI or IDE may be in a window of its own: that one acts on it
+  const to = ownerWin(pendingOpen && pendingOpen.action === 'ide' ? 'ide' : 'claude');
+  if (to !== win) focusWin(to);
+  if (pendingOpen && alive(to)) sendTo(to.webContents, 'open-project', pendingOpen);
+  closeWelcome();
+}
+/* ---------------- files and folders opened from outside ---------------- */
+let startPaths = [];
+const macPaths = []; // Finder's files, before the app is ready
+app.on('open-file', (e, p) => { e.preventDefault(); if (OPENWITH && win) OPENWITH.open([p]); else macPaths.push(p); });
+function setupOpenWith() {
+  OPENWITH = require('./openwith')({
+    app, ipcMain, BrowserWindow, appIcon, visibleBounds, addProject, saveConfig, config: () => config,
+    projectsChanged: () => send('projects-changed', config.projects),
+    projectOf: p => config.projects.filter(pr => { const r = norm(pr.path); return norm(p).startsWith(r + path.sep); }).sort((a, b) => b.path.length - a.path.length)[0] || null,
+    openInIde: o => requestOpen({ ...o, action: 'ide' }),
+    // the light editor closed: when nothing else was ever shown and there is no tray habit, the app ends too
+    onIdle: () => { if (!isQuitting && !config.settings.closeToTray && alive(win) && !win.isVisible() && !welcome && !ptys.size) quitFlow(); },
+  });
+  startPaths = [...OPENWITH.parse(process.argv, process.cwd()), ...macPaths];
+  OPENWITH.applyShell();
 }
 /* ---------------- welcome window ---------------- */
 let welcome = null;
@@ -1389,7 +1420,7 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.once('ready-to-show', () => {
-    if (process.argv.includes('--hidden')) return;
+    if (process.argv.includes('--hidden') || startPaths.length) return; // opened with a file or folder: OPENWITH shows what is needed
     if (config.settings.welcome !== false) showWelcome(); else win.show();
   });
   win.on('close', e => {
@@ -1427,7 +1458,7 @@ function pageEvents(w) {
    (the processes keep running; the new window replays their recent output), and a detached
    window that closes hands its terminals to whichever window shows AI mode. */
 const MODE_RE = /^[a-z][\w.:-]{0,139}$/i;
-const MODE_TITLES = { claude: 'AI', ide: 'IDE', db: 'DB', ssh: 'SSH' };
+const MODE_TITLES = { claude: 'AI', ide: 'IDE', db: 'DB', ssh: 'SSH', http: 'API' };
 const modeTitle = m => `VoxStorm · ${MODE_TITLES[m] || (String(m).startsWith('plugin:') ? __('Eklenti') : m)}`;
 function focusWin(w) {
   if (!alive(w)) return;
@@ -1581,6 +1612,7 @@ function registerIpc() {
     if (patch.settings && 'autostart' in patch.settings) {
       try { app.setLoginItemSettings({ openAtLogin: !!config.settings.autostart, args: ['--hidden'] }); } catch (_) {}
     }
+    if (patch.settings && ('explorerMenu' in patch.settings || 'uiLang' in patch.settings)) OPENWITH.applyShell();
     saveConfig();
     rebuildTrayMenu();
     return config;
@@ -1762,13 +1794,7 @@ function registerIpc() {
   // action: 'select' | 'claude' | 'ide' | 'main' | 'settings'
   ipcMain.on('welcome:open', (_e, req) => {
     if (req && req.action === 'settings') { showWindow(); sendMain('open-settings'); closeWelcome(); return; }
-    pendingOpen = req && (req.projectId || req.action === 'restoreAll') ? req : null;
-    showWindow();
-    // AI or IDE may be in a window of its own: that one acts on it
-    const to = ownerWin(pendingOpen && pendingOpen.action === 'ide' ? 'ide' : 'claude');
-    if (to !== win) focusWin(to);
-    if (pendingOpen && alive(to)) sendTo(to.webContents, 'open-project', pendingOpen);
-    closeWelcome();
+    requestOpen(req);
   });
   ipcMain.handle('app:takePendingOpen', e => {
     const to = ownerWin(pendingOpen && pendingOpen.action === 'ide' ? 'ide' : 'claude');
@@ -1866,6 +1892,9 @@ function registerIpc() {
   // SSH mode: terminal + SFTP (PuTTY / WinSCP), tunnels, Remote Desktop launcher
   SSH = require('./ssh')({ ipcMain, dialog, getWin: () => ownerWin('ssh'), sendTo, DATA });
   require('./sshlog')({ ipcMain, app, dialog, getWin: () => ownerWin('ssh'), getSsh: () => SSH, sendTo, DATA }); // SSH log viewer
+  SSHWATCH = require('./agentsshwatch')({ ipcMain, sendTo, getWin: () => ownerWin('ssh') }); // what the agents do on SSH hosts
+  // API mode: the HTTP client
+  HTTP = require('./httpclient')({ ipcMain, dialog, getWin: () => ownerWin('http'), send: (ch, ...a) => sendTo(ownerWin('http') && ownerWin('http').webContents, ch, ...a), DATA });
   // IDE deployment (PhpStorm-like): FTP / FTPS / SFTP servers, mappings, sync, automatic upload
   FTP = require('./ftp')({ ipcMain, DATA, sendTo, getWin: () => ownerWin('ide'), insideProject });
   // Docker: containers on this computer and on open SSH sessions
@@ -1898,9 +1927,12 @@ function addProject(p, auto) {
 }
 
 /* ---------------- start ---------------- */
-app.on('second-instance', () => showWindow());
+app.on('second-instance', (_e, argv, cwd) => {
+  const list = OPENWITH ? OPENWITH.parse(argv, cwd) : [];
+  if (list.length) OPENWITH.open(list); else showWindow();
+});
 app.on('activate', () => showWindow()); // macOS: clicking the Dock icon brings the window back
-app.on('before-quit', () => { isQuitting = true; for (const [m, w] of modeWins) rememberBounds(m, w); killAll(); saveConfigNow(); if (U) U.onQuit(); if (SSH) SSH.shutdown(); if (FTP) FTP.shutdown(); if (DOCKER) DOCKER.shutdown(); if (RUNTIMES) RUNTIMES.shutdown(); });
+app.on('before-quit', () => { isQuitting = true; for (const [m, w] of modeWins) rememberBounds(m, w); killAll(); saveConfigNow(); if (U) U.onQuit(); if (SSH) SSH.shutdown(); if (HTTP) HTTP.shutdown(); if (FTP) FTP.shutdown(); if (DOCKER) DOCKER.shutdown(); if (RUNTIMES) RUNTIMES.shutdown(); });
 app.on('window-all-closed', e => e.preventDefault());
 
 /* ---------------- Start Menu shortcuts (notification name, icon, click target) ---------------- */
@@ -1966,8 +1998,10 @@ app.whenReady().then(async () => {
   setupUpdater();
   if (firstRun || !config.identity) await detectIdentity({ firstLaunch: firstRun }).catch(() => {});
   computeUsage().catch(() => {});
+  setupOpenWith();
   createWindow();
   createTray();
+  if (startPaths.length) OPENWITH.open(startPaths);
   U.start();
   watchLive();
 });

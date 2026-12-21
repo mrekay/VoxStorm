@@ -117,7 +117,7 @@ const tools = () => [
   }, ['connection', 'remote_path', 'local_path']), 'link'],
 ].map(([name, def, group]) => ({ name, group: group || 'work', ...def }));
 
-module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getRuntimes, getSsh, getDb, find, authorize, askOnce, clip }) {
+module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, getDocker, getThemes, getRuntimes, getSsh, getSshWatch, getDb, find, authorize, askOnce, clip }) {
   // a call into window.agentApi; front: bring the window forward, attention: flash and notify instead
   async function ui(win, fn, args, { front = false, attention = false, title = '' } = {}) {
     const w = win && !win.isDestroyed() ? win : null;
@@ -316,7 +316,9 @@ module.exports = function agentTools({ sessionInfo, winFor, notify, notifyTab, g
     const what = op === 'put' ? __('Yükleme: {from} → {to}', { from: local, to: remote }) : __('İndirme: {from} → {to}', { from: remote, to: local });
     if (!(await authorize('ssh', h, ptyId, what))) throw new Error(__('Kullanıcı “{name}” sunucusunun kullanılmasına izin vermedi.', { name: h.name }));
     if (op === 'get') fs.mkdirSync(path.dirname(local), { recursive: true });
-    await getSsh().agentSftp(h.id, op, local, remote);
+    const run = getSshWatch().begin({ host: h, info, cmd: op === 'put' ? `${local} → ${remote}` : `${remote} → ${local}`, kind: op });
+    try { await getSsh().agentSftp(h.id, op, local, remote, run.progress); run.end(); }
+    catch (e) { run.end({ error: (e && e.message) || e }); throw e; }
     return op === 'put' ? __('Yüklendi: {path}', { path: remote }) : __('İndirildi: {path}', { path: local });
   }
 

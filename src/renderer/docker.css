@@ -24,7 +24,7 @@
 .dk-search>i{color:var(--muted);font-size:11px}
 .dk-search input{flex:1;min-width:0;border:0;background:none;color:var(--fg);font:inherit;padding:4px 0;outline:none}
 .dk-search:focus-within{border-color:var(--accent)}
-.dk-ib{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;color:var(--muted);flex:none}
+.dk-ib{padding:0;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:6px;color:var(--muted);flex:none}
 .dk-ib:hover:not(:disabled){background:var(--hover);color:var(--fg)}
 .dk-ib:disabled{opacity:.35;cursor:default}
 .dk-ib.sm{width:24px;height:24px;font-size:11px}
